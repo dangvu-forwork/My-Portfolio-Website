@@ -2,39 +2,61 @@
 
 // css imports
 
+import { useState } from "react"
 import "./landing.css"
 
 // component imports
 import Taskbar from "~/components/level1/Taskbar"
-import Task from "~/components/level1/Task"
 import Start from "~/components/level1/Start"
+import StartMenu from "~/components/level1/StartMenu"
 import Time from "~/components/level1/Time"
 import Taskholder from "~/components/level1/Taskholder"
 
 import Background from "~/components/level1/Background"
 import Filegrid from "~/components/level1/Filegrid"
 import File from "~/components/level1/File"
+import WindowManager from "~/lib/window/WindowManager"
 
 export default function() {
+    const [startMenuOpen, setStartMenuOpen] = useState(false)
+
     return (
         <Background>
-            <Filegrid>
-                <File fileIcon="/favicon.ico" fileName="about_me.html"/>
-                <File fileIcon="/favicon.ico" fileName="Timeline"/>
-            </Filegrid>
+            <WindowManager>
+                <Filegrid>
+                    <File
+                        fileIcon="/favicon.ico"
+                        fileName="about_me.html"
+                        behavior="website"
+                        behaviorProps={{ url: "/about" }}
+                    />
 
-            <Taskbar>
-                <Start/>
+                    <File
+                        fileIcon="/favicon.ico"
+                        fileName="Timeline"
+                        behavior="website"
+                        behaviorProps={{ url: "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1" }}
+                    />
 
-                <Taskholder>
-                    <Task taskIcon="/favicon.ico" taskName="Hi..."/>
-                    <Task taskIcon="/favicon.ico" taskName="Do you remember..."/>
-                    <Task taskIcon="/favicon.ico" taskName="The twentiest first whatever night of september?"/>
-                </Taskholder>
+                     <File
+                        fileIcon="/favicon.ico"
+                        fileName="Minesweeper"
+                        behavior="minesweeper"
+                        behaviorProps={{ gridWidth: 10, gridHeight: 10, mineCount: 10 }}
+                    />
+                </Filegrid>
 
-                <Time/>
-            </Taskbar>
+                <StartMenu state={startMenuOpen}/>
 
+                <Taskbar>
+                    <Start onClick={() => setStartMenuOpen(open => !open)}/>
+
+                    <Taskholder />
+
+                    <Time/>
+                </Taskbar>
+
+            </WindowManager>
         </Background>
     )
 }

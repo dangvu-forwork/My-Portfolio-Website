@@ -1,0 +1,33 @@
+{
+  "name": "my-portfolio-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:api": "tsx api/dev.ts",
+    "typecheck:api": "tsc --noEmit -p api/tsconfig.json",
+    "test:api": "tsx --test api/tests/*.test.ts",
+    "supabase:login": "supabase login",
+    "supabase:link": "supabase --workdir api link",
+    "supabase:project:create:dev": "supabase projects create --wizard",
+    "db:migrations:dev": "supabase --workdir api migration list",
+    "db:migrations:prod": "supabase --workdir api migration list",
+    "db:push:dry-run:dev": "supabase --workdir api db push --dry-run",
+    "db:push:dry-run:prod": "supabase --workdir api db push --dry-run",
+    "db:push:dev": "supabase --workdir api db push",
+    "db:push:prod": "supabase --workdir api db push",
+    "infra:vercel:init": "terraform -chdir=infra/vercel init",
+    "infra:vercel:plan": "terraform -chdir=infra/vercel plan",
+    "infra:vercel:apply": "terraform -chdir=infra/vercel apply"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.94.0",
+    "dotenv": "^16.6.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.11",
+    "supabase": "3.5.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  }
+}

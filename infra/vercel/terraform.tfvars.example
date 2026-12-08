@@ -1,0 +1,15 @@
+vercel_api_token          = "replace-with-vercel-api-token"
+vercel_team_id            = "team_replace-with-vercel-team-id"
+supabase_url              = "https://your-project.supabase.co"
+supabase_publishable_key  = "sb_publishable_replace-me"
+supabase_service_role_key = "sb_secret_replace-me"
+admin_password            = "replace-with-a-unique-password"
+admin_session_secret      = "replace-with-a-random-secret"
+secret_value_version      = 1
+
+development_supabase_url              = "https://your-development-project.supabase.co"
+development_supabase_publishable_key  = "sb_publishable_development-replace-me"
+development_supabase_service_role_key = "sb_secret_development-replace-me"
+development_admin_password            = "use-a-different-development-password"
+development_admin_session_secret      = "use-a-different-development-session-secret"
+development_secret_value_version      = 1

@@ -9,5 +9,6 @@ export function openWindow(context: BehaviorLaunchContext) {
         name: context.fileName,
         icon: context.fileIcon,
         content: <div className="minesweeper-placeholder">Sorry, not implemented.</div>,
+        context,
     })
 }

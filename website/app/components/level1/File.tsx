@@ -1,14 +1,9 @@
 import { useId } from "react"
-import { useFileSelection } from "./Filegrid"
+import { useFileSelection } from "./FileSelection"
 import { useWindowManager } from "~/lib/window/WindowManager"
-import type { BehaviorLaunchContext, FileBehavior } from "~/behaviors/types"
+import type { FileBehavior } from "~/behaviors/types"
+import { launchBehavior } from "~/lib/window/behaviorLauncher"
 import "./components.css"
-
-interface BehaviorModule {
-    openWindow?: (context: BehaviorLaunchContext) => void
-}
-
-const behaviorModules = import.meta.glob<BehaviorModule>("../../behaviors/*.tsx", { eager: true })
 
 type Props = {
     fileName: string,
@@ -20,7 +15,7 @@ export default function File(props: Props) {
     const { fileName, fileIcon } = props
     const id = useId()
     const { selectedFileId, selectFile } = useFileSelection()
-    const { openWindow } = useWindowManager()
+    const { openWindow, openBrowserLink } = useWindowManager()
     const selected = selectedFileId === id
 
     const handleDoubleClick = () => {
@@ -28,14 +23,16 @@ export default function File(props: Props) {
             return
         }
 
-        const modulePath = `../../behaviors/${props.behavior}.tsx`
-        const behaviorModule = behaviorModules[modulePath]
-
-        if (!behaviorModule || typeof behaviorModule.openWindow !== "function") {
-            throw new Error(`Behavior "${props.behavior}" has no openWindow function`)
+        if (props.behavior === "website" && props.behaviorProps.newTab) {
+            openBrowserLink(
+                { ...props, openWindow },
+                props.behaviorProps.url,
+                "new",
+            )
+            return
         }
 
-        behaviorModule.openWindow({ ...props, openWindow })
+        launchBehavior({ ...props, openWindow })
     }
 
     return <div

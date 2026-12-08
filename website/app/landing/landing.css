@@ -14,7 +14,7 @@
 }
 
 
-body * {
+body :not(.desktop-window, .desktop-window *) {
     font-family: "VistaFont", sans-serif;
     text-shadow: 
         0px 2px 5px rgba(0, 0, 0, 1),
@@ -30,3 +30,11 @@ h1, b, strong {
 em, i {
     font-style: italic; 
 }
+
+a:empty::after {
+  content: attr(href);
+}
+
+h1, h2, h3, h4, h5, h6 {
+    font-size: revert; 
+} /* Apparently... the font size for each one of these is set to inherit, which is a problem since it inherits from p for some ungodly reason.*/

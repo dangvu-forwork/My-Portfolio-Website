@@ -2,6 +2,8 @@
     position: fixed;
     display: flex;
     flex-direction: column;
+    color: #17212a;
+    text-shadow: none;
     width: min(720px, calc(100vw - 24px));
     height: min(480px, calc(100vh - 48px));
     min-width: min(280px, calc(100vw - 24px));
@@ -55,7 +57,7 @@
     gap: 7px;
     color: white;
     font-size: .88rem;
-    text-shadow: 0 1px 1px rgba(255, 255, 255, .8);
+    text-shadow: none;
 }
 
 .desktop-window-title img {
@@ -132,19 +134,206 @@
     background: #f4f7f8;
 }
 
-.website-content {
+.desktop-window-resize-handles {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.desktop-window-resize-handle {
+    position: absolute;
+    z-index: 1;
+    width: 14px;
+    height: 14px;
+    pointer-events: auto;
+    touch-action: none;
+}
+
+.desktop-window-resize-handle.top-left,
+.desktop-window-resize-handle.bottom-right {
+    cursor: nwse-resize;
+}
+
+.desktop-window-resize-handle.top-right,
+.desktop-window-resize-handle.bottom-left {
+    cursor: nesw-resize;
+}
+
+.desktop-window-resize-handle.top-left {
+    top: 0;
+    left: 0;
+}
+
+.desktop-window-resize-handle.top-right {
+    top: 0;
+    right: 0;
+}
+
+.desktop-window-resize-handle.bottom-left {
+    bottom: 0;
+    left: 0;
+}
+
+.desktop-window-resize-handle.bottom-right {
+    right: 0;
+    bottom: 0;
+}
+
+.timeline-browser {
     display: flex;
     width: 100%;
     height: 100%;
     min-height: 0;
     flex-direction: column;
+    color: #17212a;
+    background: #fff;
+    text-shadow: none;
 }
 
-.website-content a {
-    padding: 6px 10px;
-    color: #15518a;
-    font-size: .8rem;
+.browser-tabbar {
+    display: flex;
+    flex: 0 0 38px;
+    align-items: end;
+    gap: 4px;
+    overflow: hidden;
+    padding: 5px 8px 0;
+    background: #dce5eb;
+}
+
+.browser-tab {
+    display: flex;
+    min-width: 90px;
+    max-width: 180px;
+    align-items: center;
+    border-radius: 6px 6px 0 0;
+    background: #c8d3db;
+}
+
+.browser-tab.active {
+    background: #fff;
+}
+
+.browser-tab button,
+.browser-new-tab {
+    border: 0;
+    color: #283947;
+    cursor: pointer;
+    background: transparent;
+}
+
+.browser-tab-select {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    padding: 8px 7px;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.browser-tab-close {
+    flex: 0 0 25px;
+    height: 25px;
+    border-radius: 50%;
+}
+
+.browser-tab-close:hover,
+.browser-new-tab:hover {
+    background: rgba(31, 53, 68, .12);
+}
+
+.browser-new-tab {
+    width: 30px;
+    height: 30px;
+    margin-bottom: 2px;
+    border-radius: 50%;
+    font-size: 1.15rem;
+}
+
+.browser-toolbar {
+    display: flex;
+    flex: 0 0 44px;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-bottom: 1px solid #d4dde3;
+    background: #fff;
+}
+
+.browser-toolbar > span {
+    color: #526977;
+    font-size: 1.1rem;
+}
+
+.browser-toolbar input {
+    min-width: 0;
+    flex: 1;
+    padding: 7px 11px;
+    border: 1px solid #c5d0d7;
+    border-radius: 18px;
+    color: #17212a;
+    background: #f0f4f6;
+}
+
+.browser-toolbar input:focus {
+    border-color: #5689b0;
+    outline: 2px solid rgba(86, 137, 176, .2);
+    background: #fff;
+}
+
+.browser-toolbar button {
+    padding: 6px 12px;
+    border: 1px solid #bdcbd4;
+    border-radius: 4px;
+    color: #223544;
+    cursor: pointer;
+    background: #f5f8fa;
+}
+
+.browser-page {
+    container-type: size;
+    min-height: 0;
+    flex: 1;
+    overflow: auto;
+    background: white;
+}
+
+.browser-home,
+.browser-not-found {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 32px;
+    color: #17212a;
     text-shadow: none;
+}
+
+.browser-home h1,
+.browser-not-found h1 {
+    margin: 0 0 12px;
+    color: inherit;
+    font-size: 1.6rem;
+    text-shadow: none;
+}
+
+.browser-home p,
+.browser-not-found p {
+    color: #435665;
+}
+
+.browser-home ul {
+    display: grid;
+    gap: 10px;
+    padding-left: 22px;
+}
+
+.browser-home a,
+.website-about a {
+    color: #15518a;
+    text-shadow: none;
+}
+
+.browser-not-found code {
+    overflow-wrap: anywhere;
 }
 
 .website-about {
@@ -163,14 +352,6 @@
 .website-about p {
     color: inherit;
     text-shadow: none;
-}
-
-.website-content iframe {
-    flex: 1;
-    width: 100%;
-    min-height: 0;
-    border: 0;
-    background: white;
 }
 
 .minesweeper-placeholder {

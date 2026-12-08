@@ -9,6 +9,7 @@ interface Props {
     name: string
     isMinimized: boolean
     zIndex: number
+    initialSize?: { width: number; height: number }
     onFocus: () => void
     onMinimize: () => void
     onClose: () => void
@@ -22,19 +23,44 @@ interface DragState {
     originY: number
 }
 
+type ResizeAxis = -1 | 1
+
+interface ResizeState {
+    pointerId: number
+    xDirection: ResizeAxis
+    yDirection: ResizeAxis
+    startX: number
+    startY: number
+    left: number
+    top: number
+    width: number
+    height: number
+}
+
+const resizeCorners = [
+    { name: "top-left", x: -1, y: -1 },
+    { name: "top-right", x: 1, y: -1 },
+    { name: "bottom-left", x: -1, y: 1 },
+    { name: "bottom-right", x: 1, y: 1 },
+] as const
+
 export default function Window({
     children,
     icon,
     name,
     isMinimized,
     zIndex,
+    initialSize,
     onFocus,
     onMinimize,
     onClose,
 }: Props) {
     const [isMaximized, setIsMaximized] = useState(false)
     const [position, setPosition] = useState({ x: 0, y: 0 })
+    const [size, setSize] = useState<{ width: number; height: number } | null>(initialSize ?? null)
+    const windowRef = useRef<HTMLElement>(null)
     const dragState = useRef<DragState | null>(null)
+    const resizeState = useRef<ResizeState | null>(null)
 
     const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
         onFocus()
@@ -86,6 +112,82 @@ export default function Window({
         }
     }
 
+    const handleResizePointerDown = (
+        xDirection: ResizeAxis,
+        yDirection: ResizeAxis,
+        event: PointerEvent<HTMLDivElement>,
+    ) => {
+        onFocus()
+        if (event.button !== 0 || isMaximized) {
+            return
+        }
+
+        const bounds = windowRef.current?.getBoundingClientRect()
+        if (!bounds) {
+            return
+        }
+
+        resizeState.current = {
+            pointerId: event.pointerId,
+            xDirection,
+            yDirection,
+            startX: event.clientX,
+            startY: event.clientY,
+            left: bounds.left,
+            top: bounds.top,
+            width: bounds.width,
+            height: bounds.height,
+        }
+        event.currentTarget.setPointerCapture(event.pointerId)
+    }
+
+    const handleResizePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+        const resize = resizeState.current
+        if (!resize || resize.pointerId !== event.pointerId) {
+            return
+        }
+
+        const maxWidth = resize.xDirection < 0
+            ? resize.left + resize.width - 8
+            : window.innerWidth - resize.left - 8
+        const maxHeight = resize.yDirection < 0
+            ? resize.top + resize.height - 40
+            : window.innerHeight - resize.top - 40
+        const minWidth = Math.min(280, maxWidth)
+        const minHeight = Math.min(180, maxHeight)
+        const width = Math.max(
+            minWidth,
+            Math.min(
+                resize.width + (event.clientX - resize.startX) * resize.xDirection,
+                maxWidth,
+            ),
+        )
+        const height = Math.max(
+            minHeight,
+            Math.min(
+                resize.height + (event.clientY - resize.startY) * resize.yDirection,
+                maxHeight,
+            ),
+        )
+        const left = resize.left + (resize.xDirection < 0 ? resize.width - width : 0)
+        const top = resize.top + (resize.yDirection < 0 ? resize.height - height : 0)
+
+        setSize({ width, height })
+        setPosition({
+            x: left + width / 2 - window.innerWidth / 2,
+            y: top + height / 2 - window.innerHeight / 2,
+        })
+    }
+
+    const handleResizePointerUp = (event: PointerEvent<HTMLDivElement>) => {
+        if (resizeState.current?.pointerId === event.pointerId) {
+            resizeState.current = null
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                event.currentTarget.releasePointerCapture(event.pointerId)
+            }
+        }
+    }
+
     const toggleMaximized = () => {
         onFocus()
         setIsMaximized(current => !current)
@@ -98,8 +200,10 @@ export default function Window({
                 zIndex,
                 left: isMaximized ? 0 : `calc(50% + ${position.x}px)`,
                 top: isMaximized ? 0 : `calc(50% + ${position.y}px)`,
+                ...(size && !isMaximized ? { width: size.width, height: size.height } : {}),
             }}
             aria-label={name}
+            ref={windowRef}
         >
             <div
                 className="desktop-window-titlebar"
@@ -147,6 +251,20 @@ export default function Window({
                 </div>
             </div>
             <div className="desktop-window-content">{children}</div>
+            {!isMaximized && !isMinimized && (
+                <div className="desktop-window-resize-handles" aria-hidden="true">
+                    {resizeCorners.map(corner => (
+                        <div
+                            key={corner.name}
+                            className={`desktop-window-resize-handle ${corner.name}`}
+                            onPointerDown={event => handleResizePointerDown(corner.x, corner.y, event)}
+                            onPointerMove={handleResizePointerMove}
+                            onPointerUp={handleResizePointerUp}
+                            onPointerCancel={handleResizePointerUp}
+                        />
+                    ))}
+                </div>
+            )}
         </section>
     )
 }

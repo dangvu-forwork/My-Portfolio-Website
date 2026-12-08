@@ -28,14 +28,21 @@ export default function() {
                         fileIcon="/favicon.ico"
                         fileName="about_me.html"
                         behavior="website"
-                        behaviorProps={{ url: "/about" }}
+                        behaviorProps={{ url: "about_me.html", newTab: true }}
                     />
 
                     <File
                         fileIcon="/favicon.ico"
                         fileName="Timeline"
                         behavior="website"
-                        behaviorProps={{ url: "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1" }}
+                        behaviorProps={{ url: "/" }}
+                    />
+
+                    <File
+                        fileIcon="/favicon.ico"
+                        fileName="Webpage Maker"
+                        behavior="webpageMaker"
+                        behaviorProps={{}}
                     />
 
                      <File

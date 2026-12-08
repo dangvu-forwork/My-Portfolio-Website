@@ -1,15 +1,20 @@
-import { type ReactNode } from "react"
 import "./components.css"
 
 interface Props {
-    // children: ReactNode;
     taskIcon: React.ImgHTMLAttributes<HTMLImageElement>['src'];
-    taskName: string
+    taskName: string;
+    active: boolean;
+    onClick: () => void;
 }
 
-export default function({ taskIcon, taskName }: Props){
-    return <div className="task down-gradient">
+export default function({ taskIcon, taskName, active, onClick }: Props){
+    return <button
+        type="button"
+        className={`task down-gradient${active ? " active" : ""}`}
+        aria-pressed={active}
+        onClick={onClick}
+    >
         <img src={taskIcon}/>
         <p>{taskName}</p>
-    </div>
+    </button>
 }

@@ -1,28 +1,21 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import File from "./File"
+import { FileSelectionContext } from "./FileSelection"
+import { getTemporaryDesktopFiles, subscribeToTemporaryDesktopFiles } from "./TemporaryDesktopFiles"
 import "./components.css"
 
 interface Props {
     children?: ReactNode;
 }
 
-interface FileSelection {
-    selectedFileId: string | null;
-    selectFile: (id: string) => void;
-}
-
-const FileSelectionContext = createContext<FileSelection | null>(null)
-
-export function useFileSelection() {
-    const selection = useContext(FileSelectionContext)
-    if (!selection) {
-        throw new Error("File must be rendered inside Filegrid")
-    }
-    return selection
-}
-
 export default function({ children }: Props){
     const [selectedFileId, setSelectedFileId] = useState<string | null>(null)
     const gridRef = useRef<HTMLDivElement>(null)
+    const temporaryFiles = useSyncExternalStore(
+        subscribeToTemporaryDesktopFiles,
+        getTemporaryDesktopFiles,
+        getTemporaryDesktopFiles,
+    )
 
     useEffect(() => {
         const handleDocumentClick = (event: MouseEvent) => {
@@ -43,6 +36,15 @@ export default function({ children }: Props){
     return <FileSelectionContext.Provider value={{ selectedFileId, selectFile: setSelectedFileId }}>
         <div ref={gridRef} id="filegrid" className="down-gradient">
             {children}
+            {temporaryFiles.map(file => (
+                <File
+                    key={file.id}
+                    fileName={file.fileName}
+                    fileIcon={file.fileIcon}
+                    behavior={file.behavior}
+                    behaviorProps={file.behaviorProps}
+                />
+            ))}
         </div>
     </FileSelectionContext.Provider>
 }

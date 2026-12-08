@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+!.env.development.example
+/node_modules/
+/website/.vercel/
+/infra/vercel/.terraform/
+/infra/vercel/terraform.tfstate
+/infra/vercel/terraform.tfstate.*
+/infra/vercel/*.tfplan
+/infra/vercel/terraform.tfvars
+/infra/vercel/terraform.tfvars.json

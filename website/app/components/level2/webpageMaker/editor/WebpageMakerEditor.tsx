@@ -20,7 +20,8 @@ import type { InputValue } from "../../../level1/inputBehaviors/types"
 import { axisFromPixels, clamp } from "../geometry/geometry"
 import { findNode, findParentId, flattenNodes, insertNode, isDescendant, removeNode, updateNode } from "../model/tree"
 import { uploadPageImages } from "~/lib/admin/publish"
-import WebpageMakerFrame from "../canvas/WebpageMakerFrame"
+import WebpageMakerFrame, { type WebpageMakerFrameHandle } from "../canvas/WebpageMakerFrame"
+import { normalizePageDocument } from "../model/normalizePage"
 import ToolDock from "./ToolDock"
 import ToolPanel from "./ToolPanel"
 import "../../apps/WebpageMaker.css"
@@ -39,6 +40,17 @@ interface ContextMenuState {
     x: number
     y: number
     nodeIds: string[]
+}
+
+interface PublishedPageSummary {
+    title: string
+    slug: string
+    publishedAt: string
+}
+
+interface ClipboardEntry {
+    node: PageNode
+    parentId: string | null
 }
 
 function findFrame(root: HTMLElement, id: string) {
@@ -77,16 +89,22 @@ function replaceSiblings(
 }
 
 function transformFromRect(rect: DOMRect, parent: DOMRect): ElementTransform {
+    const widthScale = parent.width > 0 ? rect.width / parent.width * 100 : 0
+    const heightScale = parent.height > 0 ? rect.height / parent.height * 100 : 0
     return {
         position: {
             x: axisFromPixels(rect.left - parent.left, parent.width, 0),
             y: axisFromPixels(rect.top - parent.top, parent.height, 0),
         },
         size: {
-            width: axisFromPixels(rect.width, parent.width, 0),
-            height: axisFromPixels(rect.height, parent.height, 0),
+            width: { scale: widthScale, offset: parent.width > 0 ? 0 : rect.width },
+            height: { scale: heightScale, offset: parent.height > 0 ? 0 : rect.height },
         },
     }
+}
+
+function cloneValue<T>(value: T): T {
+    return JSON.parse(JSON.stringify(value)) as T
 }
 
 export default function WebpageMaker() {
@@ -109,15 +127,116 @@ export default function WebpageMaker() {
     const [publishMessage, setPublishMessage] = useState<string | null>(null)
     const [publishedUrl, setPublishedUrl] = useState<string | null>(null)
     const [isPublishing, setIsPublishing] = useState(false)
+    const [publishedPages, setPublishedPages] = useState<PublishedPageSummary[]>([])
+    const [publishedPagesError, setPublishedPagesError] = useState<string | null>(null)
+    const [isImporting, setIsImporting] = useState(false)
+    const [importMessage, setImportMessage] = useState<string | null>(null)
     const appRef = useRef<HTMLElement>(null)
     const canvasRef = useRef<HTMLDivElement>(null)
     const nextComponentId = useRef(2)
     const selectionGestureRef = useRef<SelectionGesture | null>(null)
+    const frameHandlesRef = useRef<Map<string, WebpageMakerFrameHandle>>(new Map())
+    const clipboardRef = useRef<ClipboardEntry[]>([])
     const allNodes = flattenNodes(page.components)
     const selectedNodes = allNodes.filter(node => selectedNodeIds.includes(node.id))
     const selectedNode = selectedNodes.length === 1 ? selectedNodes[0] : undefined
     const selectedComponent = selectedNode?.type === "component" ? selectedNode : undefined
     const selectedAsset = selectedComponent ? assetsById[selectedComponent.assetKey] : undefined
+
+    function cloneNode(node: PageNode): PageNode {
+        const id = node.type === "group"
+            ? `group-${nextComponentId.current++}`
+            : `component-${nextComponentId.current++}`
+        return {
+            ...cloneValue(node),
+            id,
+            children: node.children.map(cloneNode),
+        }
+    }
+
+    function copyNodes(nodeIds: string[]) {
+        const nodes = nodeIds
+            .map(id => findNode(page.components, id))
+            .filter((node): node is PageNode => Boolean(node))
+        if (nodes.length === 0) {
+            return
+        }
+        clipboardRef.current = nodes.map(node => ({
+            node: cloneValue(node),
+            parentId: findParentId(page.components, node.id) ?? null,
+        }))
+        setContextMenu(null)
+        appRef.current?.focus()
+    }
+
+    function pasteNodes() {
+        const entries = clipboardRef.current
+        if (entries.length === 0) {
+            return
+        }
+        const pasted = entries.map(entry => cloneNode(entry.node))
+        setPage(current => {
+            let components = current.components
+            entries.forEach((entry, index) => {
+                const parentId = entry.parentId
+                if (parentId !== null && findNode(components, parentId)) {
+                    components = insertNode(components, parentId, pasted[index])
+                } else {
+                    components = [...components, pasted[index]]
+                }
+            })
+            return { ...current, components }
+        })
+        setSelectedNodeIds(pasted.map(node => node.id))
+        setContextMenu(null)
+    }
+
+    function duplicateNodes(nodeIds: string[]) {
+        if (nodeIds.length === 0) {
+            return
+        }
+        const parentIds = nodeIds.map(id => findParentId(page.components, id))
+        if (parentIds.some(parentId => parentId === undefined) || parentIds.some(parentId => parentId !== parentIds[0])) {
+            return
+        }
+        const sourceNodes = nodeIds
+            .map(id => findNode(page.components, id))
+            .filter((node): node is PageNode => Boolean(node))
+        if (sourceNodes.length === 0 || sourceNodes.some(node => node.locked)) {
+            return
+        }
+        const clones = sourceNodes.map(cloneNode)
+        const parentId = parentIds[0] ?? null
+        setPage(current => {
+            if (parentId === null) {
+                return { ...current, components: [...current.components, ...clones] }
+            }
+            return {
+                ...current,
+                components: updateNode(current.components, parentId, parent => ({
+                    ...parent,
+                    children: [...parent.children, ...clones],
+                })),
+            }
+        })
+        setSelectedNodeIds(clones.map(node => node.id))
+        setContextMenu(null)
+    }
+
+    function cutNodes(nodeIds: string[]) {
+        if (nodeIds.length === 0 || nodeIds.some(id => findNode(page.components, id)?.locked)) {
+            return
+        }
+        copyNodes(nodeIds)
+        setPage(current => ({
+            ...current,
+            components: nodeIds.reduce(
+                (nodes, id) => removeNode(nodes, id).nodes,
+                current.components,
+            ),
+        }))
+        setSelectedNodeIds([])
+    }
 
     useEffect(() => {
         let controller = new AbortController()
@@ -154,17 +273,49 @@ export default function WebpageMaker() {
     }, [])
 
     useEffect(() => {
-        function handleDeleteKey(event: KeyboardEvent) {
-            if (
-                event.key !== "Delete" ||
-                selectedNodeIds.length === 0 ||
-                selectedNodes.some(node => node.locked) ||
-                !(event.target instanceof Node) ||
-                !appRef.current?.contains(event.target)
-            ) {
-                return
+        const controller = new AbortController()
+        async function loadPublishedPages() {
+            setPublishedPagesError(null)
+            try {
+                const response = await fetch("/api/pages", { signal: controller.signal })
+                const result: unknown = await response.json()
+                if (!response.ok) {
+                    throw new Error(typeof result === "object" && result !== null && "error" in result && typeof result.error === "string"
+                        ? result.error
+                        : "Published pages could not be loaded.")
+                }
+                if (
+                    typeof result !== "object" ||
+                    result === null ||
+                    !("pages" in result) ||
+                    !Array.isArray(result.pages)
+                ) {
+                    throw new Error("The server returned an invalid published page list.")
+                }
+                const pages = result.pages.filter((item): item is PublishedPageSummary =>
+                    typeof item === "object" &&
+                    item !== null &&
+                    typeof item.title === "string" &&
+                    typeof item.slug === "string" &&
+                    typeof item.publishedAt === "string",
+                )
+                setPublishedPages(pages)
+            } catch (error) {
+                if (!controller.signal.aborted) {
+                    setPublishedPagesError(error instanceof Error ? error.message : "Published pages could not be loaded.")
+                }
             }
+        }
+        void loadPublishedPages()
+        window.addEventListener("published-pages-changed", loadPublishedPages)
+        return () => {
+            controller.abort()
+            window.removeEventListener("published-pages-changed", loadPublishedPages)
+        }
+    }, [])
 
+    useEffect(() => {
+        function handleKeyboardShortcut(event: KeyboardEvent) {
             const target = event.target
             if (
                 target instanceof HTMLElement &&
@@ -172,21 +323,50 @@ export default function WebpageMaker() {
             ) {
                 return
             }
+            if (!(event.target instanceof Node) || !appRef.current?.contains(event.target)) {
+                return
+            }
 
-            event.preventDefault()
-            setPage(current => ({
-                ...current,
-                components: selectedNodeIds.reduce(
-                    (nodes, id) => removeNode(nodes, id).nodes,
-                    current.components,
-                ),
-            }))
-            setSelectedNodeIds([])
+            if (selectedNodeIds.length === 0) {
+                if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") {
+                    event.preventDefault()
+                    pasteNodes()
+                }
+                return
+            }
+
+            const key = event.key.toLowerCase()
+            if ((event.ctrlKey || event.metaKey) && key === "c") {
+                event.preventDefault()
+                copyNodes(selectedNodeIds)
+            } else if ((event.ctrlKey || event.metaKey) && key === "x") {
+                event.preventDefault()
+                cutNodes(selectedNodeIds)
+            } else if ((event.ctrlKey || event.metaKey) && key === "v") {
+                event.preventDefault()
+                pasteNodes()
+            } else if ((event.ctrlKey || event.metaKey) && key === "d") {
+                event.preventDefault()
+                duplicateNodes(selectedNodeIds)
+            } else if (event.key === "Delete") {
+                if (selectedNodes.some(node => node.locked)) {
+                    return
+                }
+                event.preventDefault()
+                setPage(current => ({
+                    ...current,
+                    components: selectedNodeIds.reduce(
+                        (nodes, id) => removeNode(nodes, id).nodes,
+                        current.components,
+                    ),
+                }))
+                setSelectedNodeIds([])
+            }
         }
 
-        window.addEventListener("keydown", handleDeleteKey)
-        return () => window.removeEventListener("keydown", handleDeleteKey)
-    }, [selectedNodes, selectedNodeIds])
+        window.addEventListener("keydown", handleKeyboardShortcut)
+        return () => window.removeEventListener("keydown", handleKeyboardShortcut)
+    }, [selectedNodes, selectedNodeIds, page.components])
 
     function selectNode(nodeId: string, addToSelection = false) {
         setSelectedNodeIds(current => {
@@ -199,6 +379,29 @@ export default function WebpageMaker() {
         })
         setContextMenu(null)
         appRef.current?.focus()
+    }
+
+    function handleSelectionPriority(nodeId: string, event: PointerEvent<HTMLElement>) {
+        if (selectedNodeIds.length !== 1 || selectedNodeIds[0] === nodeId) {
+            return false
+        }
+        const selectedFrame = selectedNodeIds[0]
+            ? appRef.current && findFrame(appRef.current, selectedNodeIds[0])
+            : null
+        if (!selectedFrame) {
+            return false
+        }
+        const bounds = selectedFrame.getBoundingClientRect()
+        if (
+            event.clientX < bounds.left ||
+            event.clientX > bounds.right ||
+            event.clientY < bounds.top ||
+            event.clientY > bounds.bottom
+        ) {
+            return false
+        }
+        frameHandlesRef.current.get(selectedNodeIds[0])?.beginPriorityTransform(event)
+        return true
     }
 
     function selectNodeFromTree(nodeId: string) {
@@ -323,6 +526,21 @@ export default function WebpageMaker() {
 
     function openContextMenu(nodeId: string | null, event: MouseEvent<HTMLElement>) {
         event.preventDefault()
+        if (nodeId !== null && selectedNodeIds.length === 1) {
+            const selectedId = selectedNodeIds[0]
+            const selectedFrame = appRef.current && findFrame(appRef.current, selectedId)
+            if (selectedId !== nodeId && selectedFrame) {
+                const bounds = selectedFrame.getBoundingClientRect()
+                if (
+                    event.clientX >= bounds.left &&
+                    event.clientX <= bounds.right &&
+                    event.clientY >= bounds.top &&
+                    event.clientY <= bounds.bottom
+                ) {
+                    nodeId = selectedId
+                }
+            }
+        }
         const nodeIds = nodeId && !selectedNodeIds.includes(nodeId) ? [nodeId] : selectedNodeIds
         if (nodeId && !selectedNodeIds.includes(nodeId)) {
             setSelectedNodeIds(nodeIds)
@@ -334,7 +552,7 @@ export default function WebpageMaker() {
         }
         setContextMenu({
             x: clamp(event.clientX - bounds.left, 0, Math.max(0, bounds.width - 190)),
-            y: clamp(event.clientY - bounds.top, 0, Math.max(0, bounds.height - 210)),
+            y: clamp(event.clientY - bounds.top, 0, Math.max(0, bounds.height - 300)),
             nodeIds,
         })
     }
@@ -618,6 +836,40 @@ export default function WebpageMaker() {
         })
     }
 
+    async function importPublishedPage(slug: string) {
+        setPublishedPagesError(null)
+        setImportMessage(null)
+        setIsImporting(true)
+        try {
+            const response = await fetch(`/api/pages/${encodeURIComponent(slug)}`)
+            const result: unknown = await response.json()
+            if (!response.ok) {
+                throw new Error(typeof result === "object" && result !== null && "error" in result && typeof result.error === "string"
+                    ? result.error
+                    : "The published page could not be imported.")
+            }
+            if (
+                typeof result !== "object" ||
+                result === null ||
+                !("document" in result)
+            ) {
+                throw new Error("The server returned an invalid published page.")
+            }
+            const imported = normalizePageDocument(result.document as WebpageDocument | Parameters<typeof normalizePageDocument>[0])
+            setPage(imported)
+            setSelectedNodeIds([])
+            setBackgroundUrlInput(imported.canvas.background.imageUrl)
+            setBackgroundUrlError(null)
+            setCanvasHeightInput(String(imported.canvas.height))
+            setCanvasHeightError(null)
+            setImportMessage(`Imported "${publishedPages.find(page => page.slug === slug)?.title ?? slug}".`)
+        } catch (error) {
+            setPublishedPagesError(error instanceof Error ? error.message : "The published page could not be imported.")
+        } finally {
+            setIsImporting(false)
+        }
+    }
+
     async function publishPage() {
         setPublishError(null)
         setPublishMessage(null)
@@ -683,6 +935,13 @@ export default function WebpageMaker() {
         return (
             <WebpageMakerFrame
                 key={node.id}
+                ref={handle => {
+                    if (handle) {
+                        frameHandlesRef.current.set(node.id, handle)
+                    } else {
+                        frameHandlesRef.current.delete(node.id)
+                    }
+                }}
                 id={node.id}
                 transform={node.transform}
                 zIndex={node.zIndex}
@@ -693,6 +952,7 @@ export default function WebpageMaker() {
                 canvasRef={canvasRef}
                 onSelect={addToSelection => selectNode(node.id, addToSelection)}
                 onContextMenu={openContextMenu}
+                onSelectionPriority={handleSelectionPriority}
                 onTransformChange={transform => updateComponentTransform(node.id, transform)}
                 onSnapGuidesChange={setSnapGuides}
             >
@@ -724,6 +984,9 @@ export default function WebpageMaker() {
         contextNodes.every(node => node.type === "group" && !node.locked) &&
         contextParentIds.every(parentId => parentId === contextParentIds[0])
     const contextAllLocked = contextNodes.length > 0 && contextNodes.every(node => node.locked)
+    const contextCanCopy = contextNodes.length > 0 && contextNodes.every(node => !node.locked)
+    const contextCanCut = contextCanCopy
+    const contextCanDuplicate = contextCanCopy
     const safeBackgroundUrl = page.canvas.background.imageUrl.replace(/["\\\n\r]/g, "")
     const contextZIndex = Math.max(100, ...allNodes.map(node => node.zIndex + 1))
 
@@ -827,6 +1090,38 @@ export default function WebpageMaker() {
                     <button
                         type="button"
                         role="menuitem"
+                        disabled={!contextCanCopy}
+                        onClick={() => copyNodes(contextMenu.nodeIds)}
+                    >
+                        Copy
+                    </button>
+                    <button
+                        type="button"
+                        role="menuitem"
+                        disabled={clipboardRef.current.length === 0}
+                        onClick={pasteNodes}
+                    >
+                        Paste
+                    </button>
+                    <button
+                        type="button"
+                        role="menuitem"
+                        disabled={!contextCanCut}
+                        onClick={() => cutNodes(contextMenu.nodeIds)}
+                    >
+                        Cut
+                    </button>
+                    <button
+                        type="button"
+                        role="menuitem"
+                        disabled={!contextCanDuplicate}
+                        onClick={() => duplicateNodes(contextMenu.nodeIds)}
+                    >
+                        Duplicate
+                    </button>
+                    <button
+                        type="button"
+                        role="menuitem"
                         disabled={!contextCanDelete}
                         onClick={() => deleteNodes(contextMenu.nodeIds)}
                     >
@@ -883,6 +1178,10 @@ export default function WebpageMaker() {
                     publishMessage={publishMessage}
                     publishedUrl={publishedUrl}
                     isPublishing={isPublishing}
+                    publishedPages={publishedPages}
+                    publishedPagesError={publishedPagesError}
+                    isImporting={isImporting}
+                    importMessage={importMessage}
                     onLayoutChange={updateNodeLayout}
                     onZIndexChange={updateComponentZIndex}
                     onReparent={reparentNode}
@@ -895,6 +1194,7 @@ export default function WebpageMaker() {
                     onPublish={publishPage}
                     onPublishTitleChange={setPublishTitle}
                     onPublishSlugChange={setPublishSlug}
+                    onImportPublishedPage={importPublishedPage}
                 />
             )}
         </main>

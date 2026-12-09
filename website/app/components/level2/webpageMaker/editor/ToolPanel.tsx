@@ -29,6 +29,10 @@ interface Props {
     publishMessage: string | null
     publishedUrl: string | null
     isPublishing: boolean
+    publishedPages: Array<{ title: string; slug: string; publishedAt: string }>
+    publishedPagesError: string | null
+    isImporting: boolean
+    importMessage: string | null
     onLayoutChange: (
         group: "position" | "size",
         axis: "x" | "y" | "width" | "height",
@@ -49,6 +53,7 @@ interface Props {
     onPublish: () => void
     onPublishTitleChange: (value: string) => void
     onPublishSlugChange: (value: string) => void
+    onImportPublishedPage: (slug: string) => void
 }
 
 export default function ToolPanel({
@@ -84,9 +89,14 @@ export default function ToolPanel({
     publishMessage,
     publishedUrl,
     isPublishing,
+    publishedPages,
+    publishedPagesError,
+    isImporting,
+    importMessage,
     onPublish,
     onPublishTitleChange,
     onPublishSlugChange,
+    onImportPublishedPage,
 }: Props) {
     const layoutFields = selectedNode
         ? [
@@ -274,6 +284,25 @@ export default function ToolPanel({
                             {canvasHeightError && <p role="alert">{canvasHeightError}</p>}
                             <button type="button" onClick={onDownload}>Download page JSON</button>
                             <button type="button" onClick={onPreview}>Create desktop preview</button>
+                            <h3>Import published page</h3>
+                            {publishedPages.length > 0 ? (
+                                <div className="webpage-maker__published-list">
+                                    {publishedPages.map(publishedPage => (
+                                        <button
+                                            type="button"
+                                            key={publishedPage.slug}
+                                            disabled={isImporting}
+                                            onClick={() => onImportPublishedPage(publishedPage.slug)}
+                                        >
+                                            {publishedPage.title} <code>/{publishedPage.slug}</code>
+                                        </button>
+                                    ))}
+                                </div>
+                            ) : (
+                                <p>No published pages are available.</p>
+                            )}
+                            {publishedPagesError && <p role="alert">{publishedPagesError}</p>}
+                            {importMessage && <p role="status">{importMessage}</p>}
                             <h3>Publish page</h3>
                             <label className="property-editor__field">
                                 <span>Page title</span>

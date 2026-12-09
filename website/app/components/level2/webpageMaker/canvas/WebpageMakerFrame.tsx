@@ -1,4 +1,5 @@
-import { useRef, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react"
+import { createPortal } from "react-dom"
+import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react"
 import type { ElementTransform, PageNode, SnapGuides } from "../model/types"
 import {
     axisFromPixelsPreservingOffset,
@@ -18,6 +19,13 @@ interface TransformGesture {
     nested: boolean
 }
 
+interface OverlayRect {
+    left: number
+    top: number
+    width: number
+    height: number
+}
+
 interface Props {
     id: string
     transform: ElementTransform
@@ -29,6 +37,7 @@ interface Props {
     canvasRef: RefObject<HTMLDivElement | null>
     onSelect: (addToSelection: boolean) => void
     onContextMenu: (nodeId: string, event: MouseEvent<HTMLDivElement>) => void
+    onSelectionPriority: (nodeId: string, event: PointerEvent<HTMLElement>) => boolean
     onTransformChange: (transform: ElementTransform) => void
     onSnapGuidesChange: (guides: SnapGuides | null) => void
     children: ReactNode
@@ -80,7 +89,11 @@ function snapPosition(
     return match
 }
 
-export default function WebpageMakerFrame({
+export interface WebpageMakerFrameHandle {
+    beginPriorityTransform: (event: PointerEvent<HTMLElement>) => void
+}
+
+const WebpageMakerFrame = forwardRef<WebpageMakerFrameHandle, Props>(function WebpageMakerFrame({
     id,
     transform,
     zIndex,
@@ -91,18 +104,100 @@ export default function WebpageMakerFrame({
     canvasRef,
     onSelect,
     onContextMenu,
+    onSelectionPriority,
     onTransformChange,
     onSnapGuidesChange,
     children,
-}: Props) {
+}: Props, ref) {
     const gestureRef = useRef<TransformGesture | null>(null)
+    const frameRef = useRef<HTMLDivElement>(null)
+    const [overlayRect, setOverlayRect] = useState<OverlayRect | null>(null)
+
+    useLayoutEffect(() => {
+        if (!selected) {
+            setOverlayRect(null)
+            return
+        }
+
+        let resizeObserver: ResizeObserver | null = null
+        function updateOverlayRect() {
+            const frameElement = frameRef.current
+            const canvas = canvasRef.current
+            if (!frameElement || !canvas) {
+                return
+            }
+            const frame = frameElement.getBoundingClientRect()
+            const canvasBounds = canvas.getBoundingClientRect()
+            const nextRect = {
+                left: frame.left - canvasBounds.left - canvas.clientLeft,
+                top: frame.top - canvasBounds.top - canvas.clientTop,
+                width: frame.width,
+                height: frame.height,
+            }
+            setOverlayRect(current =>
+                current &&
+                current.left === nextRect.left &&
+                current.top === nextRect.top &&
+                current.width === nextRect.width &&
+                current.height === nextRect.height
+                    ? current
+                    : nextRect,
+            )
+            if (!resizeObserver) {
+                resizeObserver = new ResizeObserver(updateOverlayRect)
+                resizeObserver.observe(frameElement)
+                resizeObserver.observe(canvas)
+            }
+        }
+
+        const timer = window.setTimeout(updateOverlayRect, 0)
+        window.addEventListener("scroll", updateOverlayRect, true)
+        window.addEventListener("resize", updateOverlayRect)
+        return () => {
+            window.clearTimeout(timer)
+            resizeObserver?.disconnect()
+            window.removeEventListener("scroll", updateOverlayRect, true)
+            window.removeEventListener("resize", updateOverlayRect)
+        }
+    }, [canvasRef, selected, transform])
+
+    useImperativeHandle(ref, () => ({
+        beginPriorityTransform(event) {
+            if (locked) {
+                return
+            }
+            const frameElement = frameRef.current
+            const frame = frameElement?.getBoundingClientRect()
+            const parent = frameElement?.parentElement?.getBoundingClientRect()
+            const nested = Boolean(frameElement?.parentElement?.closest("[data-page-node-id]"))
+            if (!frameElement || !frame || !parent || parent.width === 0 || parent.height === 0) {
+                return
+            }
+            event.preventDefault()
+            gestureRef.current = {
+                pointerId: event.pointerId,
+                startX: event.clientX,
+                startY: event.clientY,
+                direction: { x: 0, y: 0 },
+                transform,
+                frame,
+                parent,
+                nested,
+            }
+            frameElement.setPointerCapture(event.pointerId)
+        },
+    }), [locked, transform])
 
     function beginTransform(
         direction: TransformGesture["direction"],
         event: PointerEvent<HTMLElement>,
     ) {
-        event.stopPropagation()
         if (event.button !== 0) {
+            return
+        }
+        event.stopPropagation()
+        if (onSelectionPriority(id, event)) {
+            event.preventDefault()
             return
         }
 
@@ -111,7 +206,7 @@ export default function WebpageMakerFrame({
             return
         }
 
-        const frameElement = event.currentTarget.closest<HTMLElement>("[data-page-node-id]")
+        const frameElement = frameRef.current
         const frame = frameElement?.getBoundingClientRect()
         const parent = frameElement?.parentElement?.getBoundingClientRect()
         const nested = Boolean(frameElement?.parentElement?.closest("[data-page-node-id]"))
@@ -143,11 +238,11 @@ export default function WebpageMakerFrame({
         const deltaX = event.clientX - gesture.startX
         const deltaY = event.clientY - gesture.startY
         const minWidth = Math.max(
-            Math.min(24, parent.width),
+            gesture.nested ? 24 : Math.min(24, parent.width),
             Math.max(0, gesture.transform.size.width.offset),
         )
         const minHeight = Math.max(
-            Math.min(24, parent.height),
+            gesture.nested ? 24 : Math.min(24, parent.height),
             Math.max(0, gesture.transform.size.height.offset),
         )
         let left = frame.left - parent.left
@@ -193,19 +288,27 @@ export default function WebpageMakerFrame({
             }
         } else {
             if (direction.x < 0) {
-                const nextLeft = clamp(left + deltaX, 0, left + width - minWidth)
+                const nextLeft = gesture.nested
+                    ? Math.min(left + deltaX, left + width - minWidth)
+                    : clamp(left + deltaX, 0, left + width - minWidth)
                 width += left - nextLeft
                 left = nextLeft
             } else if (direction.x > 0) {
-                width = clamp(width + deltaX, minWidth, parent.width - left)
+                width = gesture.nested
+                    ? Math.max(minWidth, width + deltaX)
+                    : clamp(width + deltaX, minWidth, parent.width - left)
             }
 
             if (direction.y < 0) {
-                const nextTop = clamp(top + deltaY, 0, top + height - minHeight)
+                const nextTop = gesture.nested
+                    ? Math.min(top + deltaY, top + height - minHeight)
+                    : clamp(top + deltaY, 0, top + height - minHeight)
                 height += top - nextTop
                 top = nextTop
             } else if (direction.y > 0) {
-                height = clamp(height + deltaY, minHeight, parent.height - top)
+                height = gesture.nested
+                    ? Math.max(minHeight, height + deltaY)
+                    : clamp(height + deltaY, minHeight, parent.height - top)
             }
 
             if (snapEnabled) {
@@ -217,7 +320,8 @@ export default function WebpageMakerFrame({
                         rects.flatMap(rect => [rect.left, rect.left + rect.width]),
                         8,
                     )
-                    if (match && match.size >= minWidth && left + match.size <= parent.width) {
+                    if (match && match.size >= minWidth &&
+                        (gesture.nested || left + match.size <= parent.width)) {
                         width = match.size
                         const canvasLeft = canvasRef.current?.getBoundingClientRect().left ?? parent.left
                         xGuide = parent.left + match.guide - canvasLeft
@@ -230,7 +334,8 @@ export default function WebpageMakerFrame({
                         rects.flatMap(rect => [rect.top, rect.top + rect.height]),
                         8,
                     )
-                    if (match && match.size >= minHeight && top + match.size <= parent.height) {
+                    if (match && match.size >= minHeight &&
+                        (gesture.nested || top + match.size <= parent.height)) {
                         height = match.size
                         const canvasTop = canvasRef.current?.getBoundingClientRect().top ?? parent.top
                         yGuide = parent.top + match.guide - canvasTop
@@ -297,37 +402,77 @@ export default function WebpageMakerFrame({
     ] as const
 
     return (
-        <div
-            className={`webpage-maker__frame${selected ? " webpage-maker__frame--selected" : ""}${locked ? " webpage-maker__frame--locked" : ""}`}
-            data-page-node-id={id}
-            style={{
-                left: dimensionCss(transform.position.x),
-                top: dimensionCss(transform.position.y),
-                width: dimensionCss(transform.size.width),
-                height: dimensionCss(transform.size.height),
-                zIndex,
-            }}
-            onPointerDown={event => beginTransform({ x: 0, y: 0 }, event)}
-            onPointerMove={handlePointerMove}
-            onPointerUp={endTransform}
-            onPointerCancel={endTransform}
-            onContextMenu={event => {
-                event.preventDefault()
-                event.stopPropagation()
-                onContextMenu(id, event)
-            }}
-        >
-            <div className="webpage-maker__node-content">{children}</div>
-            {selected && !locked && handles.map(handle => (
-                <button
-                    key={handle.name}
-                    type="button"
-                    className={`webpage-maker__resize-handle webpage-maker__resize-handle--${handle.name}`}
-                    aria-label={`Resize component from ${handle.name}`}
-                    title={`Drag ${handle.name} to resize`}
-                    onPointerDown={event => beginHandle(handle, event)}
-                />
-            ))}
-        </div>
+        <>
+            <div
+                ref={frameRef}
+                className={`webpage-maker__frame${selected ? " webpage-maker__frame--selected" : ""}${locked ? " webpage-maker__frame--locked" : ""}`}
+                data-page-node-id={id}
+                style={{
+                    left: dimensionCss(transform.position.x),
+                    top: dimensionCss(transform.position.y),
+                    width: dimensionCss(transform.size.width),
+                    height: dimensionCss(transform.size.height),
+                    zIndex,
+                }}
+                onPointerDown={event => beginTransform({ x: 0, y: 0 }, event)}
+                onPointerMove={handlePointerMove}
+                onPointerUp={endTransform}
+                onPointerCancel={endTransform}
+                onContextMenu={event => {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    onContextMenu(id, event)
+                }}
+            >
+                <div className="webpage-maker__node-content">{children}</div>
+            </div>
+            {selected && overlayRect && canvasRef.current && createPortal(
+                <div
+                    className="webpage-maker__selection-overlay"
+                    style={{
+                        left: overlayRect.left,
+                        top: overlayRect.top,
+                        width: overlayRect.width,
+                        height: overlayRect.height,
+                        pointerEvents: locked ? "none" : "auto",
+                    }}
+                    onPointerDown={event => {
+                        event.stopPropagation()
+                        beginTransform({ x: 0, y: 0 }, event)
+                    }}
+                    onPointerMove={event => {
+                        event.stopPropagation()
+                        handlePointerMove(event)
+                    }}
+                    onPointerUp={event => {
+                        event.stopPropagation()
+                        endTransform(event)
+                    }}
+                    onPointerCancel={event => {
+                        event.stopPropagation()
+                        endTransform(event)
+                    }}
+                    onContextMenu={event => {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        onContextMenu(id, event)
+                    }}
+                >
+                    {!locked && handles.map(handle => (
+                        <button
+                            key={handle.name}
+                            type="button"
+                            className={`webpage-maker__resize-handle webpage-maker__resize-handle--${handle.name}`}
+                            aria-label={`Resize component from ${handle.name}`}
+                            title={`Drag ${handle.name} to resize`}
+                            onPointerDown={event => beginHandle(handle, event)}
+                        />
+                    ))}
+                </div>,
+                canvasRef.current,
+            )}
+        </>
     )
-}
+})
+
+export default WebpageMakerFrame

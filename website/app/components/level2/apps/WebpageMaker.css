@@ -41,15 +41,26 @@
     position: absolute;
     z-index: 1;
     box-sizing: border-box;
-    border: 1px dashed #177bb5;
+    border: 0;
     cursor: move;
     touch-action: none;
     user-select: none;
 }
 
 .webpage-maker__frame--selected {
+    border-width: 1px;
     border-style: solid;
-    border-color: #0876b1;
+    border-color: transparent;
+}
+
+.webpage-maker__selection-overlay {
+    position: absolute;
+    z-index: 2147483645;
+    box-sizing: border-box;
+    border: 1px solid #0876b1;
+    cursor: move;
+    touch-action: none;
+    user-select: none;
 }
 
 .webpage-maker__frame--locked {
@@ -316,6 +327,11 @@
     display: grid;
     gap: 10px;
     margin-top: 18px;
+}
+
+.webpage-maker__published-list {
+    display: grid;
+    gap: 5px;
 }
 
 .webpage-maker__tool-section h2 {

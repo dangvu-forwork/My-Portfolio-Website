@@ -1,57 +1,68 @@
-import type { EditablePropertyBehavior, InputValue } from "../../level1/inputBehaviors/types"
+import { imageEffectsStyle, resolveImageEffects } from "../../level1/inputBehaviors/ImageEffectsInput"
+import { defaultImageEffects, type EditablePropertyBehavior, type InputValue } from "../../level1/inputBehaviors/types"
 
 export const editableProperties = {
-    src: "TextInput",
-    imageFile: "FileInput",
+    image: "ImageInput",
     altText: "TextInput",
     fit: 'SwitchInput:"stretch"|"contain"|"cover"',
-    hue: "TextInput",
-    saturation: "TextInput",
-    brightness: "TextInput",
+    imageEffects: "ImageEffectsInput",
 } as const satisfies Record<string, EditablePropertyBehavior>
 
 export interface ImageComponentProps {
-    src: InputValue
-    imageFile: InputValue
+    image?: InputValue
+    src?: InputValue
+    imageFile?: InputValue
+    imageEffects?: InputValue
     altText: string
     fit: "stretch" | "contain" | "cover"
-    hue: string
-    saturation: string
-    brightness: string
+    hue?: string
+    saturation?: string
+    brightness?: string
 }
 
 export const defaultProps: ImageComponentProps = {
-    src: "https://images.unsplash.com/photo-1573865526739-10659fec78a5?auto=format&fit=crop&w=1200&q=80",
-    imageFile: null,
+    image: "https://images.unsplash.com/photo-1573865526739-10659fec78a5?auto=format&fit=crop&w=1200&q=80",
     altText: "A cat sitting and looking toward the camera",
     fit: "contain",
-    hue: "0",
-    saturation: "100",
-    brightness: "100",
-}
-
-function filterAmount(value: string, fallback: number) {
-    const amount = Number(value)
-    return Number.isFinite(amount) ? amount : fallback
+    imageEffects: defaultImageEffects,
 }
 
 export default function Image({
+    image,
     src,
     imageFile,
+    imageEffects,
     altText,
     fit,
     hue,
     saturation,
     brightness,
 }: ImageComponentProps) {
-    const imageSrc = typeof imageFile === "object" && imageFile !== null
-        ? imageFile.dataUrl
-        : typeof src === "string" ? src : src?.dataUrl
+    const imageValue = image !== undefined
+        ? image
+        : imageFile !== undefined && imageFile !== null
+            ? imageFile
+            : src
+    const imageSrc = typeof imageValue === "object" &&
+        imageValue !== null &&
+        "dataUrl" in imageValue
+        ? imageValue.dataUrl
+        : typeof imageValue === "string"
+            ? imageValue
+            : undefined
     const objectFit = fit === "stretch" ? "fill" : fit
-    const imageFilter = [
-        `hue-rotate(${filterAmount(hue, 0)}deg)`,
-        `saturate(${Math.max(0, filterAmount(saturation, 100))}%)`,
-        `brightness(${Math.max(0, filterAmount(brightness, 100))}%)`,
-    ].join(" ")
-    return <img src={imageSrc} alt={altText} style={{ objectFit, filter: imageFilter }} />
+    const effects = resolveImageEffects(imageEffects, { hue, saturation, brightness })
+    return (
+        <img
+            src={imageSrc}
+            alt={altText}
+            style={{
+                display: "block",
+                width: "100%",
+                height: "100%",
+                objectFit,
+                ...imageEffectsStyle(effects),
+            }}
+        />
+    )
 }

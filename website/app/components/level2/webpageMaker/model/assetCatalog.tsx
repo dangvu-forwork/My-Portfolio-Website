@@ -1,5 +1,10 @@
 import type { ComponentType } from "react"
-import { parseSwitchInputOptions, type EditablePropertyBehavior, type InputValue } from "../../../level1/inputBehaviors/types"
+import {
+    defaultImageEffects,
+    parseSwitchInputOptions,
+    type EditablePropertyBehavior,
+    type InputValue,
+} from "../../../level1/inputBehaviors/types"
 import type { ComponentAsset } from "./types"
 
 type AssetModule = Record<string, unknown>
@@ -22,10 +27,18 @@ function isInputValue(value: unknown): value is InputValue {
         return true
     }
 
-    return isRecord(value) &&
+    if (!isRecord(value)) {
+        return false
+    }
+
+    const isImageEffectsValue = ["hue", "saturation", "brightness", "opacity"].every(
+        key => typeof value[key] === "number" && Number.isFinite(value[key]),
+    )
+    return isImageEffectsValue || (
         typeof value.name === "string" &&
         typeof value.type === "string" &&
         typeof value.dataUrl === "string"
+    )
 }
 
 function isInputValueRecord(value: unknown): value is Record<string, InputValue> {
@@ -33,7 +46,14 @@ function isInputValueRecord(value: unknown): value is Record<string, InputValue>
 }
 
 function isEditablePropertyBehavior(value: unknown): value is EditablePropertyBehavior {
-    if (value === "TextInput" || value === "FileInput") {
+    if (
+        value === "ColorInput" ||
+        value === "TextInput" ||
+        value === "TextAreaInput" ||
+        value === "FileInput" ||
+        value === "ImageInput" ||
+        value === "ImageEffectsInput"
+    ) {
         return true
     }
 
@@ -78,8 +98,16 @@ function discoverAssets() {
             levelName,
             name: assetName,
             Component: module.default,
-            editableProperties: module.editableProperties,
-            defaultProps: isInputValueRecord(defaultProps) ? defaultProps : {},
+            editableProperties: {
+                ...module.editableProperties,
+                componentOpacity: module.editableProperties.componentOpacity ?? "TextInput",
+            },
+            defaultProps: {
+                ...(isInputValueRecord(defaultProps) ? defaultProps : {}),
+                componentOpacity: isInputValueRecord(defaultProps)
+                    ? defaultProps.componentOpacity ?? defaultProps.opacity ?? "100"
+                    : "100",
+            },
         })
     }
 
@@ -92,6 +120,11 @@ function discoverAssets() {
 export const { assets: componentAssets, issues: componentAssetIssues } = discoverAssets()
 export const assetsById = Object.fromEntries(componentAssets.map(asset => [asset.id, asset]))
 
+export function getComponentOpacity(value: InputValue | undefined) {
+    const parsed = typeof value === "string" && value.trim() !== "" ? Number(value) : 100
+    return (Number.isFinite(parsed) ? Math.min(100, Math.max(0, parsed)) : 100) / 100
+}
+
 export function getDefaultProps(asset: ComponentAsset): Record<string, InputValue> {
     const props = { ...asset.defaultProps }
 
@@ -100,10 +133,14 @@ export function getDefaultProps(asset: ComponentAsset): Record<string, InputValu
             continue
         }
 
-        if (behavior === "FileInput") {
+        if (behavior === "FileInput" || behavior === "ImageInput") {
             props[propertyName] = null
+        } else if (behavior === "ImageEffectsInput") {
+            props[propertyName] = defaultImageEffects
         } else if (behavior.startsWith("SwitchInput:")) {
             props[propertyName] = parseSwitchInputOptions(behavior)[0] ?? ""
+        } else if (behavior === "ColorInput") {
+            props[propertyName] = "#000000"
         } else {
             props[propertyName] = ""
         }

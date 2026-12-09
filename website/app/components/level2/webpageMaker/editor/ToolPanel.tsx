@@ -1,12 +1,17 @@
 import PropertyEditorMenu, { type EditableComponentProps } from "../../../level1/PropertyEditorMenu"
+import ColorInput from "../../../level1/inputBehaviors/ColorInput"
+import ImageEffectsInput from "../../../level1/inputBehaviors/ImageEffectsInput"
+import { defaultImageEffects, type ImageEffectsValue } from "../../../level1/inputBehaviors/types"
 import type { ComponentAsset, PageNode, ToolMode, WebpageDocument } from "../model/types"
-import { isSizeUnit } from "../geometry/geometry"
+import HierarchyTree from "./HierarchyTree"
 
 interface Props {
     activeTool: ToolMode
     onToolChange: (tool: ToolMode) => void
     onClose: () => void
     selectedNode?: PageNode
+    selectedNodeIds: string[]
+    onNodeSelect: (nodeId: string) => void
     selectedAsset?: ComponentAsset
     editorProps: EditableComponentProps | null
     groupedAssets: Record<string, ComponentAsset[]>
@@ -24,13 +29,20 @@ interface Props {
     publishMessage: string | null
     publishedUrl: string | null
     isPublishing: boolean
-    onSizeUnitChange: (unit: "window-percent" | "pixel") => void
-    onSizeChange: (axis: "width" | "height", value: string) => void
+    onLayoutChange: (
+        group: "position" | "size",
+        axis: "x" | "y" | "width" | "height",
+        channel: "scale" | "offset",
+        value: string,
+    ) => void
     onZIndexChange: (value: string) => void
-    onLockChange: (locked: boolean) => void
+    onReparent: (nodeId: string, parentId: string | null) => void
     onAssetAdd: (asset: ComponentAsset) => void
     onSnapChange: (enabled: boolean) => void
-    onBackgroundChange: (field: "color" | "imageUrl" | "showGrid", value: string | boolean) => void
+    onBackgroundChange: (
+        field: "color" | "imageUrl" | "imageEffects" | "showGrid",
+        value: string | boolean | ImageEffectsValue,
+    ) => void
     onCanvasHeightChange: (value: string) => void
     onDownload: () => void
     onPreview: () => void
@@ -44,6 +56,8 @@ export default function ToolPanel({
     onToolChange,
     onClose,
     selectedNode,
+    selectedNodeIds,
+    onNodeSelect,
     selectedAsset,
     editorProps,
     groupedAssets,
@@ -54,10 +68,9 @@ export default function ToolPanel({
     backgroundUrlError,
     canvasHeightInput,
     canvasHeightError,
-    onSizeUnitChange,
-    onSizeChange,
+    onLayoutChange,
     onZIndexChange,
-    onLockChange,
+    onReparent,
     onAssetAdd,
     onSnapChange,
     onBackgroundChange,
@@ -75,6 +88,15 @@ export default function ToolPanel({
     onPublishTitleChange,
     onPublishSlugChange,
 }: Props) {
+    const layoutFields = selectedNode
+        ? [
+            { label: "Position X", group: "position", axis: "x", value: selectedNode.transform.position.x },
+            { label: "Position Y", group: "position", axis: "y", value: selectedNode.transform.position.y },
+            { label: "Width", group: "size", axis: "width", value: selectedNode.transform.size.width },
+            { label: "Height", group: "size", axis: "height", value: selectedNode.transform.size.height },
+        ] as const
+        : []
+
     return (
         <aside id="webpage-maker-tools" className="webpage-maker__sidebar" aria-label="Webpage Maker tools">
             <header className="webpage-maker__sidebar-header">
@@ -82,7 +104,7 @@ export default function ToolPanel({
                 <button type="button" aria-label="Close tools sidebar" onClick={onClose}>×</button>
             </header>
             <nav className="webpage-maker__tool-tabs" aria-label="Tool selection">
-                {(["edit", "components", "options"] as const).map(tool => (
+                {(["edit", "components", "hierarchy", "options"] as const).map(tool => (
                     <button
                         type="button"
                         key={tool}
@@ -100,47 +122,31 @@ export default function ToolPanel({
                         {selectedNode && (
                             <section className="webpage-maker__frame-properties">
                                 <h3>Component layout</h3>
-                                <label className="property-editor__field">
-                                    <span>Scale mode</span>
-                                    <select
-                                        aria-label="Scale mode"
-                                        disabled={selectedNode.locked}
-                                        value={selectedNode.transform.size.unit}
-                                        onChange={event => {
-                                            const unit = event.currentTarget.value
-                                            if (isSizeUnit(unit)) {
-                                                onSizeUnitChange(unit)
-                                            }
-                                        }}
-                                    >
-                                        <option value="window-percent">Scale with canvas</option>
-                                        <option value="pixel">Fixed pixels</option>
-                                    </select>
-                                </label>
-                                <label className="property-editor__field">
-                                    <span>Width ({selectedNode.transform.size.unit === "pixel" ? "px" : "% of canvas"})</span>
-                                    <input
-                                        type="number"
-                                        min="1"
-                                        step="any"
-                                        aria-label="Component width"
-                                        disabled={selectedNode.locked}
-                                        value={selectedNode.transform.size.width}
-                                        onChange={event => onSizeChange("width", event.currentTarget.value)}
-                                    />
-                                </label>
-                                <label className="property-editor__field">
-                                    <span>Height ({selectedNode.transform.size.unit === "pixel" ? "px" : "% of canvas"})</span>
-                                    <input
-                                        type="number"
-                                        min="1"
-                                        step="any"
-                                        aria-label="Component height"
-                                        disabled={selectedNode.locked}
-                                        value={selectedNode.transform.size.height}
-                                        onChange={event => onSizeChange("height", event.currentTarget.value)}
-                                    />
-                                </label>
+                                {layoutFields.map(({ label, group, axis, value }) => (
+                                    <fieldset className="webpage-maker__layout-field" key={label} disabled={selectedNode.locked}>
+                                        <legend>{label}</legend>
+                                        <label>
+                                            <span>Scale (%)</span>
+                                            <input
+                                                type="number"
+                                                step="any"
+                                                aria-label={`${label} scale`}
+                                                value={value.scale}
+                                                onChange={event => onLayoutChange(group, axis, "scale", event.currentTarget.value)}
+                                            />
+                                        </label>
+                                        <label>
+                                            <span>Offset (px)</span>
+                                            <input
+                                                type="number"
+                                                step="any"
+                                                aria-label={`${label} offset`}
+                                                value={value.offset}
+                                                onChange={event => onLayoutChange(group, axis, "offset", event.currentTarget.value)}
+                                            />
+                                        </label>
+                                    </fieldset>
+                                ))}
                                 <label className="property-editor__field">
                                     <span>Z-index</span>
                                     <input
@@ -151,15 +157,6 @@ export default function ToolPanel({
                                         value={selectedNode.zIndex}
                                         onChange={event => onZIndexChange(event.currentTarget.value)}
                                     />
-                                </label>
-                                <label className="webpage-maker__checkbox-field">
-                                    <input
-                                        type="checkbox"
-                                        aria-label="Lock movement and resizing"
-                                        checked={selectedNode.locked}
-                                        onChange={event => onLockChange(event.currentTarget.checked)}
-                                    />
-                                    <span>Lock movement and resizing</span>
                                 </label>
                             </section>
                         )}
@@ -195,6 +192,19 @@ export default function ToolPanel({
                     </div>
                 )}
 
+                {activeTool === "hierarchy" && (
+                    <div className="webpage-maker__tool-section">
+                        <h2>Hierarchy</h2>
+                        <p>Drag an element onto another element to make it a child. Drag it to Window / Canvas to move it to the root.</p>
+                        <HierarchyTree
+                            nodes={page.components}
+                            selectedNodeIds={selectedNodeIds}
+                            onSelect={onNodeSelect}
+                            onReparent={onReparent}
+                        />
+                    </div>
+                )}
+
                 {activeTool === "options" && (
                     <>
                         <section className="webpage-maker__tool-section">
@@ -207,15 +217,18 @@ export default function ToolPanel({
                                 />
                                 <span>Snap to nearby components while moving and resizing</span>
                             </label>
-                            <label className="property-editor__field">
+                            <div className="property-editor__field">
                                 <span>Page background color</span>
-                                <input
-                                    type="color"
-                                    aria-label="Page background color"
+                                <ColorInput
+                                    label="Page background color"
                                     value={page.canvas.background.color}
-                                    onChange={event => onBackgroundChange("color", event.currentTarget.value)}
+                                    onChange={value => {
+                                        if (typeof value === "string") {
+                                            onBackgroundChange("color", value)
+                                        }
+                                    }}
                                 />
-                            </label>
+                            </div>
                             <label className="property-editor__field">
                                 <span>Background image URL</span>
                                 <input
@@ -228,6 +241,18 @@ export default function ToolPanel({
                                 <span>External URL only; image data is not included in the page JSON.</span>
                             </label>
                             {backgroundUrlError && <p role="alert">{backgroundUrlError}</p>}
+                            <div className="property-editor__field">
+                                <span>Background image effects</span>
+                                <ImageEffectsInput
+                                    label="Background image effects"
+                                    value={page.canvas.background.imageEffects ?? defaultImageEffects}
+                                    onChange={value => {
+                                        if (value !== null && typeof value === "object" && "hue" in value) {
+                                            onBackgroundChange("imageEffects", value)
+                                        }
+                                    }}
+                                />
+                            </div>
                             <label className="webpage-maker__checkbox-field">
                                 <input
                                     type="checkbox"

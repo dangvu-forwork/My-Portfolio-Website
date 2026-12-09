@@ -56,14 +56,11 @@
     cursor: not-allowed;
 }
 
-.webpage-maker__group-content,
-.webpage-maker__group-child {
+.webpage-maker__node-content {
     position: absolute;
     inset: 0;
-}
-
-.webpage-maker__group-child {
-    overflow: hidden;
+    container-type: size;
+    overflow: visible;
 }
 
 .webpage-maker__selection-marquee {
@@ -82,29 +79,37 @@
 }
 
 .webpage-maker__frame p {
+    box-sizing: border-box;
     width: 100%;
-    height: 100%;
-    overflow: hidden;
+    min-height: 100%;
+    overflow: auto;
     overflow-wrap: anywhere;
-    color: #17212a;
-    text-shadow: none;
+    white-space: pre-wrap;
     pointer-events: none;
 }
 
 .webpage-maker__resize-handle {
     position: absolute;
-    right: -6px;
-    bottom: -6px;
-    width: 12px;
-    height: 12px;
+    z-index: 2147483646;
+    width: 10px;
+    height: 10px;
     padding: 0;
     border: 1px solid #fff;
     border-radius: 50%;
     background: #0876b1;
     box-shadow: 0 0 0 1px #075681;
-    cursor: nwse-resize;
     touch-action: none;
+    transform: translate(-50%, -50%);
 }
+
+.webpage-maker__resize-handle--north { top: 0; left: 50%; cursor: ns-resize; }
+.webpage-maker__resize-handle--northeast { top: 0; left: 100%; cursor: nesw-resize; }
+.webpage-maker__resize-handle--east { top: 50%; left: 100%; cursor: ew-resize; }
+.webpage-maker__resize-handle--southeast { top: 100%; left: 100%; cursor: nwse-resize; }
+.webpage-maker__resize-handle--south { top: 100%; left: 50%; cursor: ns-resize; }
+.webpage-maker__resize-handle--southwest { top: 100%; left: 0; cursor: nesw-resize; }
+.webpage-maker__resize-handle--west { top: 50%; left: 0; cursor: ew-resize; }
+.webpage-maker__resize-handle--northwest { top: 0; left: 0; cursor: nwse-resize; }
 
 .webpage-maker__snap-guide {
     position: absolute;
@@ -221,7 +226,7 @@
 
 .webpage-maker__context-menu {
     position: absolute;
-    z-index: 8;
+    z-index: 2147483647;
     display: grid;
     min-width: 150px;
     gap: 2px;
@@ -349,7 +354,8 @@
 }
 
 .property-editor__field input,
-.property-editor__field select {
+.property-editor__field select,
+.property-editor__field textarea {
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
@@ -358,6 +364,55 @@
     border-radius: 3px;
     color: #17212a;
     background: #fff;
+}
+
+.property-editor__field textarea {
+    min-height: 100px;
+    resize: vertical;
+}
+
+.color-input,
+.image-input {
+    display: grid;
+    gap: 5px;
+}
+
+.color-input details summary {
+    cursor: pointer;
+}
+
+.image-effects-input {
+    display: grid;
+    gap: 7px;
+}
+
+.image-effects-input__control {
+    display: grid;
+    grid-template-columns: 76px minmax(0, 1fr) 42px;
+    align-items: center;
+    gap: 6px;
+    color: #52636d;
+    font-size: .75rem;
+}
+
+.image-effects-input__control input[type="range"] {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+}
+
+.image-effects-input__control output {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.color-input input[type="color"] {
+    box-sizing: border-box;
+    width: 100%;
+    height: 34px;
+    padding: 2px;
+    border: 1px solid #aebdc6;
+    border-radius: 3px;
 }
 
 .webpage-maker__frame-properties {
@@ -371,6 +426,89 @@
     margin: 0;
     color: #263b49;
     font-size: .82rem;
+}
+
+.webpage-maker__layout-field {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+    padding: 6px;
+    border: 1px solid #d2dce1;
+}
+
+.webpage-maker__layout-field legend {
+    padding: 0 4px;
+    color: #263b49;
+    font-size: .78rem;
+}
+
+.webpage-maker__layout-field label {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+    color: #52636d;
+    font-size: .72rem;
+}
+
+.webpage-maker__layout-field input {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: 5px;
+    border: 1px solid #aebdc6;
+    border-radius: 3px;
+}
+
+.webpage-maker__hierarchy,
+.webpage-maker__hierarchy ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.webpage-maker__hierarchy ul ul {
+    margin-left: 8px;
+}
+
+.webpage-maker__hierarchy-node,
+.webpage-maker__hierarchy-root {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 8px;
+    border: 1px solid transparent;
+    color: #263b49;
+    text-align: left;
+    background: transparent;
+}
+
+.webpage-maker__hierarchy-node[aria-current="true"] {
+    border-color: #b7d9e9;
+    background: #e8f5fb;
+}
+
+.webpage-maker__hierarchy-node.is-drop-target,
+.webpage-maker__hierarchy-root.is-drop-target {
+    border-color: #398acb;
+    background: #dceeff;
+}
+
+.webpage-maker__hierarchy-node span:last-child {
+    color: #667780;
+    font-size: .68rem;
+}
+
+.webpage-maker__hierarchy-node[draggable="true"] {
+    cursor: grab;
+}
+
+.webpage-maker__hierarchy-root {
+    border-color: #aebdc6;
+    background: #fff;
 }
 
 .webpage-maker__checkbox-field {

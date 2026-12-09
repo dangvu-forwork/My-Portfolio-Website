@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 
 import { registerTemporaryDesktopFile } from "../../../level1/TemporaryDesktopFiles"
 import { registerWebpagePreview } from "../preview/previewStore"
 import { initialPage } from "../model/initialPage"
-import { assetsById, componentAssets, componentAssetIssues, getDefaultProps } from "../model/assetCatalog"
+import { assetsById, componentAssets, componentAssetIssues, getComponentOpacity, getDefaultProps } from "../model/assetCatalog"
+import { defaultImageEffects, type ImageEffectsValue } from "../../../level1/inputBehaviors/types"
+import { imageEffectsStyle } from "../../../level1/inputBehaviors/ImageEffectsInput"
 import type {
     ComponentAsset,
     ElementTransform,
@@ -15,7 +17,8 @@ import type {
     WebpageDocument,
 } from "../model/types"
 import type { InputValue } from "../../../level1/inputBehaviors/types"
-import { clamp, isSizeUnit, pixelsToSize, sizeToPixels } from "../geometry/geometry"
+import { axisFromPixels, clamp } from "../geometry/geometry"
+import { findNode, findParentId, flattenNodes, insertNode, isDescendant, removeNode, updateNode } from "../model/tree"
 import { uploadPageImages } from "~/lib/admin/publish"
 import WebpageMakerFrame from "../canvas/WebpageMakerFrame"
 import ToolDock from "./ToolDock"
@@ -38,6 +41,53 @@ interface ContextMenuState {
     nodeIds: string[]
 }
 
+function findFrame(root: HTMLElement, id: string) {
+    return Array.from(root.querySelectorAll<HTMLElement>("[data-page-node-id]"))
+        .find(element => element.dataset.pageNodeId === id)
+}
+
+function replaceSiblings(
+    nodes: PageNode[],
+    parentId: string | null,
+    selectedIds: string[],
+    replacements: PageNode[],
+): PageNode[] {
+    function replace(siblings: PageNode[]) {
+        const selected = new Set(selectedIds)
+        const firstIndex = siblings.findIndex(node => selected.has(node.id))
+        if (firstIndex < 0) {
+            return siblings
+        }
+
+        const result: PageNode[] = []
+        siblings.forEach((node, index) => {
+            if (index === firstIndex) {
+                result.push(...replacements)
+            }
+            if (!selected.has(node.id)) {
+                result.push(node)
+            }
+        })
+        return result
+    }
+
+    return parentId === null
+        ? replace(nodes)
+        : updateNode(nodes, parentId, parent => ({ ...parent, children: replace(parent.children) }))
+}
+
+function transformFromRect(rect: DOMRect, parent: DOMRect): ElementTransform {
+    return {
+        position: {
+            x: axisFromPixels(rect.left - parent.left, parent.width, 0),
+            y: axisFromPixels(rect.top - parent.top, parent.height, 0),
+        },
+        size: {
+            width: axisFromPixels(rect.width, parent.width, 0),
+            height: axisFromPixels(rect.height, parent.height, 0),
+        },
+    }
+}
 
 export default function WebpageMaker() {
     const [page, setPage] = useState(initialPage)
@@ -63,7 +113,8 @@ export default function WebpageMaker() {
     const canvasRef = useRef<HTMLDivElement>(null)
     const nextComponentId = useRef(2)
     const selectionGestureRef = useRef<SelectionGesture | null>(null)
-    const selectedNodes = page.components.filter(node => selectedNodeIds.includes(node.id))
+    const allNodes = flattenNodes(page.components)
+    const selectedNodes = allNodes.filter(node => selectedNodeIds.includes(node.id))
     const selectedNode = selectedNodes.length === 1 ? selectedNodes[0] : undefined
     const selectedComponent = selectedNode?.type === "component" ? selectedNode : undefined
     const selectedAsset = selectedComponent ? assetsById[selectedComponent.assetKey] : undefined
@@ -107,7 +158,7 @@ export default function WebpageMaker() {
             if (
                 event.key !== "Delete" ||
                 selectedNodeIds.length === 0 ||
-                page.components.some(node => selectedNodeIds.includes(node.id) && node.locked) ||
+                selectedNodes.some(node => node.locked) ||
                 !(event.target instanceof Node) ||
                 !appRef.current?.contains(event.target)
             ) {
@@ -123,17 +174,19 @@ export default function WebpageMaker() {
             }
 
             event.preventDefault()
-            const idsToDelete = new Set(selectedNodeIds)
             setPage(current => ({
                 ...current,
-                components: current.components.filter(node => !idsToDelete.has(node.id)),
+                components: selectedNodeIds.reduce(
+                    (nodes, id) => removeNode(nodes, id).nodes,
+                    current.components,
+                ),
             }))
             setSelectedNodeIds([])
         }
 
         window.addEventListener("keydown", handleDeleteKey)
         return () => window.removeEventListener("keydown", handleDeleteKey)
-    }, [page.components, selectedNodeIds])
+    }, [selectedNodes, selectedNodeIds])
 
     function selectNode(nodeId: string, addToSelection = false) {
         setSelectedNodeIds(current => {
@@ -148,26 +201,25 @@ export default function WebpageMaker() {
         appRef.current?.focus()
     }
 
+    function selectNodeFromTree(nodeId: string) {
+        selectNode(nodeId)
+    }
+
     function deleteNodes(nodeIds: string[]) {
-        if (
-            nodeIds.length === 0 ||
-            page.components.some(node => nodeIds.includes(node.id) && node.locked)
-        ) {
+        if (nodeIds.length === 0 || nodeIds.some(id => findNode(page.components, id)?.locked)) {
             return
         }
 
-        const idsToDelete = new Set(nodeIds)
         setPage(current => ({
             ...current,
-            components: current.components.filter(node => !idsToDelete.has(node.id)),
+            components: nodeIds.reduce(
+                (nodes, id) => removeNode(nodes, id).nodes,
+                current.components,
+            ),
         }))
         setSelectedNodeIds([])
         setContextMenu(null)
         appRef.current?.focus()
-    }
-
-    function getSizeBounds() {
-        return canvasRef.current?.getBoundingClientRect()
     }
 
     function updateComponentProperty(propertyName: string, value: InputValue) {
@@ -177,12 +229,10 @@ export default function WebpageMaker() {
 
         setPage(current => ({
             ...current,
-            components: current.components.map(component =>
-                component.id === selectedComponent.id &&
-                component.type === "component" &&
-                !component.locked
-                    ? { ...component, props: { ...component.props, [propertyName]: value } }
-                    : component,
+            components: updateNode(current.components, selectedComponent.id, node =>
+                node.type === "component" && !node.locked
+                    ? { ...node, props: { ...node.props, [propertyName]: value } }
+                    : node,
             ),
         }))
     }
@@ -191,124 +241,59 @@ export default function WebpageMaker() {
         if (!selectedNode || selectedNode.locked) {
             return
         }
-
         const zIndex = Number(value)
-        if (!Number.isInteger(zIndex)) {
+        if (!Number.isInteger(zIndex) || zIndex < -10_000 || zIndex > 10_000) {
             return
         }
-
         setPage(current => ({
             ...current,
-            components: current.components.map(component => component.id === selectedNode.id
-                ? component.locked ? component : { ...component, zIndex }
-                : component),
-        }))
-    }
-
-    function updateComponentLock(locked: boolean) {
-        if (!selectedNode) {
-            return
-        }
-
-        setPage(current => ({
-            ...current,
-            components: current.components.map(node =>
-                node.id === selectedNode.id ? { ...node, locked } : node,
+            components: updateNode(current.components, selectedNode.id, node =>
+                node.locked ? node : { ...node, zIndex },
             ),
         }))
     }
 
-    function updateComponentSize(axis: "width" | "height", value: string) {
+    function updateNodeLayout(
+        group: "position" | "size",
+        axis: "x" | "y" | "width" | "height",
+        channel: "scale" | "offset",
+        value: string,
+    ) {
         if (!selectedNode || selectedNode.locked) {
             return
         }
-
-        const sizeValue = Number(value)
-        if (!Number.isFinite(sizeValue) || sizeValue <= 0) {
+        const numericValue = Number(value)
+        if (!Number.isFinite(numericValue) || (group === "size" && numericValue < 0)) {
             return
         }
-
-        const appBounds = getSizeBounds()
-        const canvasBounds = canvasRef.current?.getBoundingClientRect()
-        if (
-            !appBounds ||
-            !canvasBounds ||
-            appBounds.width === 0 ||
-            appBounds.height === 0 ||
-            canvasBounds.width === 0 ||
-            canvasBounds.height === 0
-        ) {
-            return
-        }
-
         setPage(current => ({
             ...current,
-            components: current.components.map(component => {
-                if (component.id !== selectedNode.id || component.locked) {
-                    return component
-                }
-
-                const size = { ...component.transform.size, [axis]: sizeValue }
-                const widthPixels = sizeToPixels(size.width, "width", size.unit, appBounds)
-                const heightPixels = sizeToPixels(size.height, "height", size.unit, appBounds)
-                const maxX = Math.max(0, 100 - widthPixels / canvasBounds.width * 100)
-                const maxY = Math.max(0, 100 - heightPixels / canvasBounds.height * 100)
-
-                return {
-                    ...component,
-                    transform: {
-                        ...component.transform,
-                        position: {
-                            ...component.transform.position,
-                            x: clamp(component.transform.position.x, 0, maxX),
-                            y: clamp(component.transform.position.y, 0, maxY),
+            components: updateNode(current.components, selectedNode.id, node => {
+                if (group === "position") {
+                    if (axis !== "x" && axis !== "y") {
+                        return node
+                    }
+                    return {
+                        ...node,
+                        transform: {
+                            ...node.transform,
+                            position: {
+                                ...node.transform.position,
+                                [axis]: { ...node.transform.position[axis], [channel]: numericValue },
+                            },
                         },
-                        size,
-                    },
+                    }
                 }
-            }),
-        }))
-    }
-
-    function updateComponentSizeUnit(unit: ElementTransform["size"]["unit"]) {
-        if (!selectedNode || selectedNode.locked) {
-            return
-        }
-
-        const appBounds = getSizeBounds()
-        if (!appBounds || appBounds.width === 0 || appBounds.height === 0) {
-            return
-        }
-
-        setPage(current => ({
-            ...current,
-            components: current.components.map(component => {
-                if (
-                    component.id !== selectedNode.id ||
-                    component.locked ||
-                    component.transform.size.unit === unit
-                ) {
-                    return component
+                if (axis !== "width" && axis !== "height") {
+                    return node
                 }
-
                 return {
-                    ...component,
+                    ...node,
                     transform: {
-                        ...component.transform,
+                        ...node.transform,
                         size: {
-                            width: pixelsToSize(
-                                sizeToPixels(component.transform.size.width, "width", component.transform.size.unit, appBounds),
-                                "width",
-                                unit,
-                                appBounds,
-                            ),
-                            height: pixelsToSize(
-                                sizeToPixels(component.transform.size.height, "height", component.transform.size.unit, appBounds),
-                                "height",
-                                unit,
-                                appBounds,
-                            ),
-                            unit,
+                            ...node.transform.size,
+                            [axis]: { ...node.transform.size[axis], [channel]: numericValue },
                         },
                     },
                 }
@@ -319,25 +304,21 @@ export default function WebpageMaker() {
     function updateComponentTransform(componentId: string, transform: ElementTransform) {
         setPage(current => ({
             ...current,
-            components: current.components.map(node => {
-                if (node.id === componentId) {
-                    return node.locked ? node : { ...node, transform }
-                }
-                if (
-                    node.type === "group" &&
-                    !node.locked &&
-                    node.children.some(child => child.id === componentId)
-                ) {
-                    return {
-                        ...node,
-                        children: node.children.map(child => child.id === componentId
-                            ? child.locked ? child : { ...child, transform }
-                            : child),
-                    }
-                }
-                return node
-            }),
+            components: updateNode(current.components, componentId, node =>
+                node.locked ? node : { ...node, transform },
+            ),
         }))
+    }
+
+    function updateLocks(nodeIds: string[], locked: boolean) {
+        setPage(current => ({
+            ...current,
+            components: nodeIds.reduce(
+                (nodes, id) => updateNode(nodes, id, node => ({ ...node, locked })),
+                current.components,
+            ),
+        }))
+        setContextMenu(null)
     }
 
     function openContextMenu(nodeId: string | null, event: MouseEvent<HTMLElement>) {
@@ -351,10 +332,9 @@ export default function WebpageMaker() {
         if (!bounds) {
             return
         }
-
         setContextMenu({
-            x: clamp(event.clientX - bounds.left, 0, Math.max(0, bounds.width - 180)),
-            y: clamp(event.clientY - bounds.top, 0, Math.max(0, bounds.height - 150)),
+            x: clamp(event.clientX - bounds.left, 0, Math.max(0, bounds.width - 190)),
+            y: clamp(event.clientY - bounds.top, 0, Math.max(0, bounds.height - 210)),
             nodeIds,
         })
     }
@@ -374,9 +354,8 @@ export default function WebpageMaker() {
         if (event.button !== 0 || event.target !== event.currentTarget) {
             return
         }
-
         event.preventDefault()
-        const gesture: SelectionGesture = {
+        selectionGestureRef.current = {
             pointerId: event.pointerId,
             startX: event.clientX,
             startY: event.clientY,
@@ -385,7 +364,6 @@ export default function WebpageMaker() {
             shiftKey: event.shiftKey,
             previousSelection: selectedNodeIds,
         }
-        selectionGestureRef.current = gesture
         event.currentTarget.setPointerCapture(event.pointerId)
         setContextMenu(null)
         setSelectionRectangle(null)
@@ -396,7 +374,6 @@ export default function WebpageMaker() {
         if (!gesture || gesture.pointerId !== event.pointerId) {
             return
         }
-
         gesture.currentX = event.clientX
         gesture.currentY = event.clientY
         if (Math.hypot(gesture.currentX - gesture.startX, gesture.currentY - gesture.startY) > 3) {
@@ -413,38 +390,34 @@ export default function WebpageMaker() {
         if (!gesture || gesture.pointerId !== event.pointerId || !canvasBounds) {
             return
         }
-
         gesture.currentX = event.clientX
         gesture.currentY = event.clientY
         const isDrag = Math.hypot(gesture.currentX - gesture.startX, gesture.currentY - gesture.startY) > 3
         if (isDrag) {
             const selectionBounds = getSelectionRectangle(gesture, canvasBounds)
-            const selectionClientRect = {
-                left: Math.min(gesture.startX, gesture.currentX),
-                right: Math.max(gesture.startX, gesture.currentX),
-                top: Math.min(gesture.startY, gesture.currentY),
-                bottom: Math.max(gesture.startY, gesture.currentY),
-            }
-            const intersectedIds = Array.from(
-                canvasRef.current?.querySelectorAll<HTMLElement>("[data-page-node-id]") ?? [],
-            ).filter(element => {
-                const bounds = element.getBoundingClientRect()
-                return bounds.left <= selectionClientRect.right &&
-                    bounds.right >= selectionClientRect.left &&
-                    bounds.top <= selectionClientRect.bottom &&
-                    bounds.bottom >= selectionClientRect.top
-            }).map(element => element.dataset.pageNodeId).filter((id): id is string => Boolean(id))
-
-            setSelectedNodeIds(gesture.shiftKey
-                ? Array.from(new Set([...gesture.previousSelection, ...intersectedIds]))
-                : intersectedIds)
             if (selectionBounds.width < 3 || selectionBounds.height < 3) {
                 setSelectedNodeIds(gesture.shiftKey ? gesture.previousSelection : [])
+            } else {
+                const rect = {
+                    left: Math.min(gesture.startX, gesture.currentX),
+                    right: Math.max(gesture.startX, gesture.currentX),
+                    top: Math.min(gesture.startY, gesture.currentY),
+                    bottom: Math.max(gesture.startY, gesture.currentY),
+                }
+                const intersected = Array.from(
+                    canvasRef.current?.querySelectorAll<HTMLElement>("[data-page-node-id]") ?? [],
+                ).filter(element => {
+                    const bounds = element.getBoundingClientRect()
+                    return bounds.left <= rect.right && bounds.right >= rect.left &&
+                        bounds.top <= rect.bottom && bounds.bottom >= rect.top
+                }).map(element => element.dataset.pageNodeId).filter((id): id is string => Boolean(id))
+                setSelectedNodeIds(gesture.shiftKey
+                    ? Array.from(new Set([...gesture.previousSelection, ...intersected]))
+                    : intersected)
             }
         } else if (!gesture.shiftKey) {
             setSelectedNodeIds([])
         }
-
         selectionGestureRef.current = null
         setSelectionRectangle(null)
     }
@@ -453,135 +426,112 @@ export default function WebpageMaker() {
         if (nodeIds.length < 2) {
             return
         }
-
-        const appBounds = getSizeBounds()
-        const canvasBounds = canvasRef.current?.getBoundingClientRect()
-        if (!appBounds || !canvasBounds || appBounds.width === 0 || appBounds.height === 0) {
+        const parentId = findParentId(page.components, nodeIds[0]!)
+        if (parentId === undefined || nodeIds.some(id => findParentId(page.components, id) !== parentId)) {
             return
         }
-
-        const selected = page.components.filter(
-            (node): node is PageComponent => nodeIds.includes(node.id) && node.type === "component",
-        )
-        if (selected.length !== nodeIds.length || selected.some(component => component.locked)) {
+        const selected = nodeIds.map(id => findNode(page.components, id))
+        if (selected.some((node): node is undefined => !node || node.locked)) {
             return
         }
-
-        const bounds = selected.map(component => {
-            const left = component.transform.position.x * canvasBounds.width / 100
-            const top = component.transform.position.y * canvasBounds.height / 100
-            const width = sizeToPixels(component.transform.size.width, "width", component.transform.size.unit, appBounds)
-            const height = sizeToPixels(component.transform.size.height, "height", component.transform.size.unit, appBounds)
-            return { component, left, top, width, height }
-        })
-        const left = Math.min(...bounds.map(bound => bound.left))
-        const top = Math.min(...bounds.map(bound => bound.top))
-        const right = Math.max(...bounds.map(bound => bound.left + bound.width))
-        const bottom = Math.max(...bounds.map(bound => bound.top + bound.height))
-        const width = Math.max(1, right - left)
-        const height = Math.max(1, bottom - top)
+        const parentElement = parentId === null ? canvasRef.current : appRef.current && findFrame(appRef.current, parentId)
+        const frames = nodeIds.map(id => appRef.current && findFrame(appRef.current, id))
+        if (!parentElement || frames.some(frame => !frame)) {
+            return
+        }
+        const parentBounds = parentElement.getBoundingClientRect()
+        const rects = frames.map(frame => frame!.getBoundingClientRect())
+        const left = Math.min(...rects.map(rect => rect.left))
+        const top = Math.min(...rects.map(rect => rect.top))
+        const right = Math.max(...rects.map(rect => rect.right))
+        const bottom = Math.max(...rects.map(rect => rect.bottom))
+        const groupRect = new DOMRect(left, top, Math.max(1, right - left), Math.max(1, bottom - top))
         const groupId = `group-${nextComponentId.current++}`
         const group: PageGroup = {
             type: "group",
             id: groupId,
             name: "Group",
-            zIndex: Math.max(...selected.map(component => component.zIndex)),
-            locked: selected.some(component => component.locked),
-            transform: {
-                position: { x: left / canvasBounds.width * 100, y: top / canvasBounds.height * 100, unit: "canvas-percent" },
-                size: { width: width / canvasBounds.width * 100, height: height / canvasBounds.height * 100, unit: "window-percent" },
-            },
-            children: bounds.map(({ component, left: childLeft, top: childTop, width: childWidth, height: childHeight }) => ({
-                ...component,
-                groupedSizeUnit: component.transform.size.unit === "group-percent"
-                    ? component.groupedSizeUnit
-                    : component.transform.size.unit,
-                transform: {
-                    position: {
-                        x: (childLeft - left) / width * 100,
-                        y: (childTop - top) / height * 100,
-                        unit: "group-percent",
-                    },
-                    size: {
-                        width: childWidth / width * 100,
-                        height: childHeight / height * 100,
-                        unit: "group-percent",
-                    },
-                },
+            zIndex: Math.max(...selected.map(node => node!.zIndex)),
+            locked: false,
+            transform: transformFromRect(groupRect, parentBounds),
+            children: selected.map((node, index) => ({
+                ...node!,
+                transform: transformFromRect(rects[index]!, groupRect),
             })),
         }
-
-        const firstSelectedIndex = page.components.findIndex(node => nodeIds.includes(node.id))
-        setPage(current => {
-            const remaining = current.components.filter(node => !nodeIds.includes(node.id))
-            remaining.splice(Math.min(firstSelectedIndex, remaining.length), 0, group)
-            return { ...current, components: remaining }
-        })
+        setPage(current => ({
+            ...current,
+            components: replaceSiblings(current.components, parentId, nodeIds, [group]),
+        }))
         setSelectedNodeIds([groupId])
         setContextMenu(null)
     }
 
     function ungroupSelectedNodes(nodeIds: string[]) {
-        const appBounds = getSizeBounds()
-        const canvasBounds = canvasRef.current?.getBoundingClientRect()
-        if (!appBounds || !canvasBounds || appBounds.width === 0 || canvasBounds.width === 0 || canvasBounds.height === 0) {
+        if (nodeIds.length === 0) {
             return
         }
-
-        const groups = page.components.filter(
-            (node): node is PageGroup => nodeIds.includes(node.id) && node.type === "group",
-        )
-        if (groups.length === 0 || groups.some(group => group.locked)) {
+        const parentId = findParentId(page.components, nodeIds[0]!)
+        if (parentId === undefined || nodeIds.some(id => findParentId(page.components, id) !== parentId)) {
             return
         }
-
-        const expanded = groups.flatMap(group => {
-            const groupLeft = group.transform.position.x * canvasBounds.width / 100
-            const groupTop = group.transform.position.y * canvasBounds.height / 100
-            const groupWidth = sizeToPixels(group.transform.size.width, "width", group.transform.size.unit, appBounds)
-            const groupHeight = sizeToPixels(group.transform.size.height, "height", group.transform.size.unit, appBounds)
-            return group.children.map(child => {
-                const childWidth = child.transform.size.width / 100 * groupWidth
-                const childHeight = child.transform.size.height / 100 * groupHeight
-                const sizeUnit = child.groupedSizeUnit ?? "window-percent"
-                return {
-                    ...child,
-                    groupedSizeUnit: undefined,
-                    transform: {
-                        position: {
-                            x: (groupLeft + child.transform.position.x / 100 * groupWidth) / canvasBounds.width * 100,
-                            y: (groupTop + child.transform.position.y / 100 * groupHeight) / canvasBounds.height * 100,
-                            unit: "canvas-percent",
-                        },
-                        size: {
-                            width: pixelsToSize(childWidth, "width", sizeUnit, appBounds),
-                            height: pixelsToSize(childHeight, "height", sizeUnit, appBounds),
-                            unit: sizeUnit,
-                        },
-                    },
-                } satisfies PageComponent
-            })
+        const groups = nodeIds.map(id => findNode(page.components, id))
+        if (groups.some(node => node?.type !== "group" || node.locked)) {
+            return
+        }
+        const parentElement = parentId === null ? canvasRef.current : appRef.current && findFrame(appRef.current, parentId)
+        if (!parentElement || !appRef.current) {
+            return
+        }
+        const parentBounds = parentElement.getBoundingClientRect()
+        const children = groups.flatMap(group => group!.children).map(child => {
+            const frame = findFrame(appRef.current!, child.id)
+            return frame ? { ...child, transform: transformFromRect(frame.getBoundingClientRect(), parentBounds) } : child
         })
-
-        setPage(current => {
-            const next: PageNode[] = []
-            for (const node of current.components) {
-                if (!nodeIds.includes(node.id)) {
-                    next.push(node)
-                    continue
-                }
-
-                if (node.type === "group") {
-                    next.push(...node.children.map(child => expanded.find(item => item.id === child.id) ?? child))
-                }
-            }
-            return { ...current, components: next }
-        })
-        setSelectedNodeIds(expanded.map(component => component.id))
+        setPage(current => ({
+            ...current,
+            components: replaceSiblings(current.components, parentId, nodeIds, children),
+        }))
+        setSelectedNodeIds(children.map(child => child.id))
         setContextMenu(null)
     }
 
-    function updatePageBackground(field: "color" | "imageUrl" | "showGrid", value: string | boolean) {
+    function reparentNode(nodeId: string, parentId: string | null) {
+        const node = findNode(page.components, nodeId)
+        const oldParentId = findParentId(page.components, nodeId)
+        if (
+            !node ||
+            node.locked ||
+            oldParentId === undefined ||
+            parentId === nodeId ||
+            (parentId !== null && isDescendant(page.components, nodeId, parentId))
+        ) {
+            return
+        }
+        const sourceFrame = appRef.current && findFrame(appRef.current, nodeId)
+        const targetFrame = parentId === null
+            ? canvasRef.current
+            : appRef.current && findFrame(appRef.current, parentId)
+        if (!sourceFrame || !targetFrame) {
+            return
+        }
+        const sourceBounds = sourceFrame.getBoundingClientRect()
+        const parentBounds = targetFrame.getBoundingClientRect()
+        if (parentBounds.width === 0 || parentBounds.height === 0) {
+            return
+        }
+        const moved = { ...node, transform: transformFromRect(sourceBounds, parentBounds) }
+        setPage(current => {
+            const removed = removeNode(current.components, nodeId)
+            return { ...current, components: insertNode(removed.nodes, parentId, moved) }
+        })
+        setSelectedNodeIds([nodeId])
+    }
+
+    function updatePageBackground(
+        field: "color" | "imageUrl" | "imageEffects" | "showGrid",
+        value: string | boolean | ImageEffectsValue,
+    ) {
         if (field === "imageUrl" && typeof value === "string" && value.trim()) {
             setBackgroundUrlInput(value)
             let url: URL
@@ -601,15 +551,11 @@ export default function WebpageMaker() {
             setBackgroundUrlInput(value)
             setBackgroundUrlError(null)
         }
-
         setPage(current => ({
             ...current,
             canvas: {
                 ...current.canvas,
-                background: {
-                    ...current.canvas.background,
-                    [field]: value,
-                },
+                background: { ...current.canvas.background, [field]: value },
             },
         }))
     }
@@ -621,15 +567,21 @@ export default function WebpageMaker() {
             type: "component",
             id,
             assetKey: asset.id,
-            zIndex: page.components.reduce((highest, component) => Math.max(highest, component.zIndex), -1) + 1,
+            zIndex: Math.min(10_000, allNodes.reduce((highest, node) => Math.max(highest, node.zIndex), -1) + 1),
             locked: false,
             props: getDefaultProps(asset),
             transform: {
-                position: { x: 10 + positionOffset, y: 10 + positionOffset, unit: "canvas-percent" },
-                size: { width: 24, height: 30, unit: "window-percent" },
+                position: {
+                    x: { scale: 10 + positionOffset, offset: 0 },
+                    y: { scale: 10 + positionOffset, offset: 0 },
+                },
+                size: {
+                    width: { scale: 24, offset: 0 },
+                    height: { scale: 30, offset: 0 },
+                },
             },
+            children: [],
         }
-
         setPage(current => ({ ...current, components: [...current.components, newComponent] }))
         selectNode(id)
     }
@@ -641,12 +593,8 @@ export default function WebpageMaker() {
             setCanvasHeightError("Canvas height must be at least 100%.")
             return
         }
-
         setCanvasHeightError(null)
-        setPage(current => ({
-            ...current,
-            canvas: { ...current.canvas, height },
-        }))
+        setPage(current => ({ ...current, canvas: { ...current.canvas, height } }))
     }
 
     function downloadPage() {
@@ -666,10 +614,7 @@ export default function WebpageMaker() {
             fileName: "Webpage preview",
             fileIcon: "/favicon.ico",
             behavior: "website",
-            behaviorProps: {
-                url: `webpage-preview/${previewId}`,
-                newTab: true,
-            },
+            behaviorProps: { url: `webpage-preview/${previewId}`, newTab: true },
         })
     }
 
@@ -688,11 +633,7 @@ export default function WebpageMaker() {
             const response = await fetch("/api/pages", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    title: publishTitle.trim(),
-                    slug: publishSlug.trim(),
-                    document,
-                }),
+                body: JSON.stringify({ title: publishTitle.trim(), slug: publishSlug.trim(), document }),
             })
             const result: unknown = await response.json()
             if (!response.ok) {
@@ -707,7 +648,6 @@ export default function WebpageMaker() {
                     : "The page could not be published."
                 throw new Error(message)
             }
-
             setPublishedUrl(`/published/${publishSlug.trim()}`)
             setPublishMessage("Published successfully. It is now listed on Timeline.")
             window.dispatchEvent(new Event("published-pages-changed"))
@@ -721,55 +661,25 @@ export default function WebpageMaker() {
     const editorProps = selectedComponent && selectedAsset
         ? {
             editableProperties: selectedAsset.editableProperties,
-            values: selectedComponent.props,
+            values: {
+                ...selectedComponent.props,
+                componentOpacity: selectedComponent.props.componentOpacity ??
+                    selectedComponent.props.opacity ??
+                    "100",
+            },
             onChange: updateComponentProperty,
             disabled: selectedComponent.locked,
         }
         : null
-
     const groupedAssets = componentAssets.reduce<Record<string, ComponentAsset[]>>((groups, asset) => {
         groups[asset.levelName] ??= []
         groups[asset.levelName].push(asset)
         return groups
     }, {})
 
-    function renderAsset(component: PageComponent) {
-        const asset = assetsById[component.assetKey]
-        if (!asset) {
-            return (
-                <div className="webpage-maker__missing-asset" role="alert">
-                    Missing asset: {component.assetKey}
-                </div>
-            )
-        }
-
-        const AssetComponent = asset.Component
-        return <AssetComponent {...component.props} />
-    }
-
-    function renderNode(node: PageNode) {
-        const contents = node.type === "group"
-            ? (
-                <div className="webpage-maker__group-content">
-                    {node.children.map(child => (
-                        <div
-                            key={child.id}
-                            className="webpage-maker__group-child"
-                            style={{
-                                left: `${child.transform.position.x}%`,
-                                top: `${child.transform.position.y}%`,
-                                width: `${child.transform.size.width}%`,
-                                height: `${child.transform.size.height}%`,
-                                zIndex: child.zIndex,
-                            }}
-                        >
-                            {renderAsset(child)}
-                        </div>
-                    ))}
-                </div>
-            )
-            : renderAsset(node)
-
+    function renderNode(node: PageNode, siblings: PageNode[]) {
+        const asset = node.type === "component" ? assetsById[node.assetKey] : undefined
+        const AssetComponent = asset?.Component
         return (
             <WebpageMakerFrame
                 key={node.id}
@@ -779,31 +689,43 @@ export default function WebpageMaker() {
                 selected={selectedNodeIds.includes(node.id)}
                 locked={node.locked}
                 snapEnabled={snapEnabled}
-                otherNodes={page.components.filter(other => other.id !== node.id)}
+                otherNodes={siblings.filter(other => other.id !== node.id)}
                 canvasRef={canvasRef}
                 onSelect={addToSelection => selectNode(node.id, addToSelection)}
                 onContextMenu={openContextMenu}
                 onTransformChange={transform => updateComponentTransform(node.id, transform)}
                 onSnapGuidesChange={setSnapGuides}
             >
-                {contents}
+                {node.type === "component" && AssetComponent
+                    ? (
+                        <div style={{
+                            position: "absolute",
+                            inset: 0,
+                            opacity: getComponentOpacity(node.props.componentOpacity ?? node.props.opacity),
+                        }}>
+                            <AssetComponent {...node.props} />
+                        </div>
+                    )
+                    : node.type === "component"
+                        ? <div className="webpage-maker__missing-asset" role="alert">Missing asset: {node.assetKey}</div>
+                        : null}
+                {node.children.map(child => renderNode(child, node.children))}
             </WebpageMakerFrame>
         )
     }
 
-    const contextNodes = page.components.filter(node => contextMenu?.nodeIds.includes(node.id))
+    const contextNodes = allNodes.filter(node => contextMenu?.nodeIds.includes(node.id))
     const contextCanDelete = contextNodes.length > 0 && contextNodes.every(node => !node.locked)
+    const contextParentIds = contextNodes.map(node => findParentId(page.components, node.id))
     const contextCanGroup = contextNodes.length > 1 &&
-        contextNodes.every(node => node.type === "component" && !node.locked)
+        contextNodes.every(node => !node.locked) &&
+        contextParentIds.every(parentId => parentId === contextParentIds[0])
     const contextCanUngroup = contextNodes.length > 0 &&
-        contextNodes.every(node => node.type === "group" && !node.locked)
+        contextNodes.every(node => node.type === "group" && !node.locked) &&
+        contextParentIds.every(parentId => parentId === contextParentIds[0])
+    const contextAllLocked = contextNodes.length > 0 && contextNodes.every(node => node.locked)
     const safeBackgroundUrl = page.canvas.background.imageUrl.replace(/["\\\n\r]/g, "")
-    const backgroundLayers = [
-        page.canvas.background.showGrid
-            ? "linear-gradient(rgba(67, 93, 108, .06) 1px, transparent 1px), linear-gradient(90deg, rgba(67, 93, 108, .06) 1px, transparent 1px)"
-            : "",
-        safeBackgroundUrl ? `url("${safeBackgroundUrl}")` : "",
-    ].filter(Boolean).join(", ")
+    const contextZIndex = Math.max(100, ...allNodes.map(node => node.zIndex + 1))
 
     return (
         <main
@@ -816,7 +738,10 @@ export default function WebpageMaker() {
                 }
             }}
             onContextMenu={event => {
-                if (event.target === event.currentTarget || (event.target instanceof Element && event.target.classList.contains("webpage-maker__canvas"))) {
+                if (
+                    event.target === event.currentTarget ||
+                    (event.target instanceof Element && event.target.classList.contains("webpage-maker__canvas"))
+                ) {
                     openContextMenu(null, event)
                 }
             }}
@@ -829,28 +754,48 @@ export default function WebpageMaker() {
                         width: `${page.canvas.width}%`,
                         height: `${page.canvas.height}%`,
                         backgroundColor: page.canvas.background.color,
-                        backgroundImage: backgroundLayers || "none",
-                        backgroundSize: [
-                            ...(page.canvas.background.showGrid ? ["20px 20px"] : []),
-                            ...(safeBackgroundUrl ? ["cover"] : []),
-                        ].join(", ") || undefined,
-                        backgroundRepeat: [
-                            ...(page.canvas.background.showGrid ? ["repeat"] : []),
-                            ...(safeBackgroundUrl ? ["no-repeat"] : []),
-                        ].join(", ") || undefined,
                     }}
                     onPointerDown={beginSelection}
                     onPointerMove={moveSelection}
                     onPointerUp={endSelection}
                     onPointerCancel={endSelection}
                 >
+                    {page.canvas.background.showGrid && (
+                        <div
+                            aria-hidden="true"
+                            style={{
+                                position: "absolute",
+                                inset: 0,
+                                zIndex: 0,
+                                pointerEvents: "none",
+                                backgroundImage: "linear-gradient(rgba(67, 93, 108, .06) 1px, transparent 1px), linear-gradient(90deg, rgba(67, 93, 108, .06) 1px, transparent 1px)",
+                                backgroundSize: "20px 20px",
+                            }}
+                        />
+                    )}
+                    {safeBackgroundUrl && (
+                        <div
+                            aria-hidden="true"
+                            style={{
+                                position: "absolute",
+                                inset: 0,
+                                zIndex: 0,
+                                pointerEvents: "none",
+                                backgroundImage: `url("${safeBackgroundUrl}")`,
+                                backgroundPosition: "center",
+                                backgroundRepeat: "no-repeat",
+                                backgroundSize: "cover",
+                                ...imageEffectsStyle(page.canvas.background.imageEffects ?? defaultImageEffects),
+                            }}
+                        />
+                    )}
                     {snapGuides?.x !== null && snapGuides?.x !== undefined && (
                         <div className="webpage-maker__snap-guide webpage-maker__snap-guide--vertical" style={{ left: snapGuides.x }} />
                     )}
                     {snapGuides?.y !== null && snapGuides?.y !== undefined && (
                         <div className="webpage-maker__snap-guide webpage-maker__snap-guide--horizontal" style={{ top: snapGuides.y }} />
                     )}
-                    {page.components.map(renderNode)}
+                    {page.components.map(node => renderNode(node, page.components))}
                     {selectionRectangle && (
                         <div
                             className="webpage-maker__selection-marquee"
@@ -871,13 +816,12 @@ export default function WebpageMaker() {
                     setSidebarOpen(true)
                 }}
             />
-
             {contextMenu && (
                 <div
                     className="webpage-maker__context-menu"
                     role="menu"
                     aria-label="Selected component actions"
-                    style={{ left: contextMenu.x, top: contextMenu.y }}
+                    style={{ left: contextMenu.x, top: contextMenu.y, zIndex: contextZIndex }}
                     onPointerDown={event => event.stopPropagation()}
                 >
                     <button
@@ -904,16 +848,25 @@ export default function WebpageMaker() {
                     >
                         Ungroup
                     </button>
+                    {contextNodes.length > 0 && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => updateLocks(contextMenu.nodeIds, !contextAllLocked)}
+                        >
+                            {contextAllLocked ? "Unlock Item" : "Lock Item"}
+                        </button>
+                    )}
                 </div>
             )}
-
             {sidebarOpen && (
                 <ToolPanel
                     activeTool={activeTool}
                     onToolChange={setActiveTool}
                     onClose={() => setSidebarOpen(false)}
                     selectedNode={selectedNode}
-                    selectedAsset={selectedAsset}
+                    selectedNodeIds={selectedNodeIds}
+                    onNodeSelect={selectNodeFromTree}
                     editorProps={editorProps}
                     groupedAssets={groupedAssets}
                     componentAssetIssues={componentAssetIssues}
@@ -930,10 +883,9 @@ export default function WebpageMaker() {
                     publishMessage={publishMessage}
                     publishedUrl={publishedUrl}
                     isPublishing={isPublishing}
-                    onSizeUnitChange={updateComponentSizeUnit}
-                    onSizeChange={updateComponentSize}
+                    onLayoutChange={updateNodeLayout}
                     onZIndexChange={updateComponentZIndex}
-                    onLockChange={updateComponentLock}
+                    onReparent={reparentNode}
                     onAssetAdd={addAsset}
                     onSnapChange={setSnapEnabled}
                     onBackgroundChange={updatePageBackground}

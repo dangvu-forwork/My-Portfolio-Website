@@ -1,12 +1,13 @@
-import type { EditablePropertyBehavior, InputValue } from "../../level1/inputBehaviors/types"
+import { imageEffectsStyle, resolveImageEffects } from "../../level1/inputBehaviors/ImageEffectsInput"
+import { defaultImageEffects, type EditablePropertyBehavior, type InputValue } from "../../level1/inputBehaviors/types"
 
 export const editableProperties = {
-    fillColor: "TextInput",
-    borderColor: "TextInput",
+    fillColor: "ColorInput",
+    borderColor: "ColorInput",
     borderWidth: "TextInput",
     borderRadius: "TextInput",
-    backgroundImage: "TextInput",
-    backgroundFile: "FileInput",
+    background: "ImageInput",
+    imageEffects: "ImageEffectsInput",
 } as const satisfies Record<string, EditablePropertyBehavior>
 
 export interface BoxComponentProps {
@@ -14,8 +15,13 @@ export interface BoxComponentProps {
     borderColor: string
     borderWidth: string
     borderRadius: string
-    backgroundImage: string
-    backgroundFile: InputValue
+    background?: InputValue
+    backgroundImage?: string
+    backgroundFile?: InputValue
+    imageEffects?: InputValue
+    hue?: string
+    saturation?: string
+    brightness?: string
 }
 
 export const defaultProps: BoxComponentProps = {
@@ -23,8 +29,8 @@ export const defaultProps: BoxComponentProps = {
     borderColor: "#23618f",
     borderWidth: "2",
     borderRadius: "0",
-    backgroundImage: "",
-    backgroundFile: null,
+    background: "",
+    imageEffects: defaultImageEffects,
 }
 
 function nonNegativeNumber(value: string) {
@@ -37,27 +43,51 @@ export default function Box({
     borderColor,
     borderWidth,
     borderRadius,
+    background,
     backgroundImage,
     backgroundFile,
+    imageEffects,
+    hue,
+    saturation,
+    brightness,
 }: BoxComponentProps) {
-    const backgroundUrl = (typeof backgroundFile === "object" && backgroundFile !== null
-        ? backgroundFile.dataUrl
-        : "") ||
-        (backgroundImage ? backgroundImage.replace(/["\\\n\r]/g, "") : "")
+    const backgroundValue = background !== undefined
+        ? background
+        : backgroundFile !== undefined && backgroundFile !== null
+            ? backgroundFile
+            : backgroundImage ?? ""
+    const backgroundUrl = typeof backgroundValue === "object" &&
+        backgroundValue !== null &&
+        "dataUrl" in backgroundValue
+        ? backgroundValue.dataUrl
+        : typeof backgroundValue === "string"
+            ? backgroundValue.replace(/["\\\n\r]/g, "")
+            : ""
+    const effects = resolveImageEffects(imageEffects, { hue, saturation, brightness })
     return (
         <div
             style={{
+                position: "relative",
                 boxSizing: "border-box",
                 width: "100%",
                 height: "100%",
+                overflow: "hidden",
                 backgroundColor: fillColor,
-                backgroundImage: backgroundUrl ? `url("${backgroundUrl}")` : undefined,
-                backgroundPosition: "center",
-                backgroundRepeat: "no-repeat",
-                backgroundSize: "cover",
                 border: `${nonNegativeNumber(borderWidth)}px solid ${borderColor}`,
                 borderRadius: `${nonNegativeNumber(borderRadius)}px`,
             }}
-        />
+        >
+            <div
+                style={{
+                    position: "absolute",
+                    inset: 0,
+                    backgroundImage: backgroundUrl ? `url("${backgroundUrl}")` : undefined,
+                    backgroundPosition: "center",
+                    backgroundRepeat: "no-repeat",
+                    backgroundSize: "cover",
+                    ...imageEffectsStyle(effects),
+                }}
+            />
+        </div>
     )
 }

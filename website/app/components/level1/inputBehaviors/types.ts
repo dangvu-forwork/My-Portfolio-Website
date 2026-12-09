@@ -4,11 +4,36 @@ export interface FileInputValue {
     dataUrl: string
 }
 
-export type InputValue = string | FileInputValue | null
-export type InputBehaviorName = "TextInput" | "FileInput" | "SwitchInput"
-export type EditablePropertyBehavior =
+export interface ImageEffectsValue {
+    hue: number
+    saturation: number
+    brightness: number
+    opacity: number
+}
+
+export const defaultImageEffects: ImageEffectsValue = {
+    hue: 0,
+    saturation: 100,
+    brightness: 100,
+    opacity: 100,
+}
+
+export type InputValue = string | FileInputValue | ImageEffectsValue | null
+export type InputBehaviorName =
+    | "ColorInput"
     | "TextInput"
+    | "TextAreaInput"
     | "FileInput"
+    | "ImageInput"
+    | "ImageEffectsInput"
+    | "SwitchInput"
+export type EditablePropertyBehavior =
+    | "ColorInput"
+    | "TextInput"
+    | "TextAreaInput"
+    | "FileInput"
+    | "ImageInput"
+    | "ImageEffectsInput"
     | `SwitchInput:${string}`
 
 export interface InputBehaviorProps {

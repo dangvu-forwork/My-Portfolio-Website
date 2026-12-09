@@ -1,35 +1,27 @@
-import type { ElementTransform } from "../model/types"
+export type AxisDimension = { scale: number; offset: number }
 
 export function clamp(value: number, min: number, max: number) {
     return Math.max(min, Math.min(value, max))
 }
 
-export function sizeToPixels(
-    value: number,
-    axis: "width" | "height",
-    unit: ElementTransform["size"]["unit"],
-    bounds: DOMRect,
-) {
-    if (unit === "pixel") {
-        return value
-    }
-
-    return value * (axis === "width" ? bounds.width : bounds.height) / 100
+export function axisToPixels(value: AxisDimension, parentSize: number) {
+    return value.scale * parentSize / 100 + value.offset
 }
 
-export function pixelsToSize(
-    value: number,
-    axis: "width" | "height",
-    unit: ElementTransform["size"]["unit"],
-    bounds: DOMRect,
-) {
-    if (unit === "pixel") {
-        return value
+export function axisFromPixels(value: number, parentSize: number, scale: number): AxisDimension {
+    return {
+        scale,
+        offset: value - scale * parentSize / 100,
     }
-
-    return value / (axis === "width" ? bounds.width : bounds.height) * 100
 }
 
-export function isSizeUnit(value: string): value is "window-percent" | "pixel" {
-    return value === "window-percent" || value === "pixel"
+export function axisFromPixelsPreservingOffset(value: number, parentSize: number, offset: number): AxisDimension {
+    return {
+        scale: Math.max(0, (value - offset) / parentSize * 100),
+        offset,
+    }
+}
+
+export function dimensionCss(value: AxisDimension) {
+    return `calc(${value.scale}% + ${value.offset}px)`
 }

@@ -1,9 +1,15 @@
 import type { ComponentType } from "react"
-import type { EditablePropertyBehavior, InputValue } from "../../../level1/inputBehaviors/types"
+import type { EditablePropertyBehavior, ImageEffectsValue, InputValue } from "../../../level1/inputBehaviors/types"
 
 export interface ElementTransform {
-    position: { x: number; y: number; unit: "canvas-percent" | "group-percent" }
-    size: { width: number; height: number; unit: "window-percent" | "pixel" | "group-percent" }
+    position: {
+        x: { scale: number; offset: number }
+        y: { scale: number; offset: number }
+    }
+    size: {
+        width: { scale: number; offset: number }
+        height: { scale: number; offset: number }
+    }
 }
 
 export interface PageComponent {
@@ -12,9 +18,9 @@ export interface PageComponent {
     assetKey: string
     zIndex: number
     locked: boolean
-    groupedSizeUnit?: "window-percent" | "pixel"
     props: Record<string, InputValue>
     transform: ElementTransform
+    children: PageNode[]
 }
 
 export interface PageGroup {
@@ -23,14 +29,14 @@ export interface PageGroup {
     name: string
     zIndex: number
     locked: boolean
-    children: PageComponent[]
+    children: PageNode[]
     transform: ElementTransform
 }
 
 export type PageNode = PageComponent | PageGroup
 
 export interface WebpageDocument {
-    version: 3
+    version: 4
     canvas: {
         width: 100
         height: number
@@ -38,13 +44,14 @@ export interface WebpageDocument {
         background: {
             color: string
             imageUrl: string
+            imageEffects: ImageEffectsValue
             showGrid: boolean
         }
     }
     components: PageNode[]
 }
 
-export type ToolMode = "edit" | "components" | "options"
+export type ToolMode = "edit" | "components" | "hierarchy" | "options"
 
 export interface ComponentAsset {
     id: string

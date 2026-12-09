@@ -55,6 +55,10 @@ All Vercel Preview deployments share the development Supabase project; their dat
 
 After deployment, verify `https://<deployment-host>/api/health` returns `{"status":"ok"}`. Then sign in using **Start → Switch to Administrator** and the `ADMIN_PASSWORD` value.
 
+## Webpage Maker documents
+
+New pages use document version 4. Elements form a recursive tree: any component or group can contain children, and the Window / Canvas is the root. Each node stores Position and Size as scale percentages plus pixel offsets on both axes, relative to its direct parent. Image components, Box background images, and the page background store Hue, Saturation, Brightness, and image Opacity together as image-effect values; component opacity remains independent. Version 3 documents remain accepted by the API and are normalized when displayed; publishing and previewing use the safe JSON document format rather than executable page code.
+
 ## Endpoints
 
 - `GET /api/admin/session`, `POST /api/admin/login`, `POST /api/admin/logout`

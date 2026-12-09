@@ -1,7 +1,8 @@
 import type { WebpageDocument } from "./types"
+import { defaultImageEffects } from "../../../level1/inputBehaviors/types"
 
 export const initialPage: WebpageDocument = {
-    version: 3,
+    version: 4,
     canvas: {
         width: 100,
         height: 200,
@@ -9,6 +10,7 @@ export const initialPage: WebpageDocument = {
         background: {
             color: "#ffffff",
             imageUrl: "",
+            imageEffects: defaultImageEffects,
             showGrid: true,
         },
     },
@@ -19,16 +21,21 @@ export const initialPage: WebpageDocument = {
         zIndex: 0,
         locked: false,
         props: {
-            src: "https://images.unsplash.com/photo-1573865526739-10659fec78a5?auto=format&fit=crop&w=1200&q=80",
+            image: "https://images.unsplash.com/photo-1573865526739-10659fec78a5?auto=format&fit=crop&w=1200&q=80",
             altText: "A cat sitting and looking toward the camera",
             fit: "contain",
-            hue: "0",
-            saturation: "100",
-            brightness: "100",
+            imageEffects: defaultImageEffects,
         },
         transform: {
-            position: { x: 38, y: 10, unit: "canvas-percent" },
-            size: { width: 24, height: 55, unit: "window-percent" },
+            position: {
+                x: { scale: 38, offset: 0 },
+                y: { scale: 10, offset: 0 },
+            },
+            size: {
+                width: { scale: 24, offset: 0 },
+                height: { scale: 55, offset: 0 },
+            },
         },
+        children: [],
     }],
 }

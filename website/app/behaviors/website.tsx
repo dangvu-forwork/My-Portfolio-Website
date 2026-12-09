@@ -5,6 +5,7 @@ import { useWebsiteWindowSession } from "~/lib/window/windowSession"
 import PagePreview from "~/components/level2/webpageMaker/preview/PagePreview"
 import { getWebpagePreview } from "~/components/level2/webpageMaker/preview/previewStore"
 import type { WebpageDocument } from "~/components/level2/webpageMaker/model/types"
+import { normalizePageDocument, type LegacyWebpageDocument } from "~/components/level2/webpageMaker/model/normalizePage"
 
 interface TimelinePageModule {
     default: ComponentType
@@ -76,8 +77,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-function isWebpageDocument(value: unknown): value is WebpageDocument {
-    if (!isRecord(value) || value.version !== 3 || !Array.isArray(value.components) || !isRecord(value.canvas)) {
+function isWebpageDocument(value: unknown): value is WebpageDocument | LegacyWebpageDocument {
+    if (
+        !isRecord(value) ||
+        (value.version !== 3 && value.version !== 4) ||
+        !Array.isArray(value.components) ||
+        !isRecord(value.canvas)
+    ) {
         return false
     }
     return value.canvas.width === 100 &&
@@ -238,7 +244,7 @@ function WebsiteContent() {
                     title: result.title,
                     slug: result.slug,
                     publishedAt: result.publishedAt,
-                    document: result.document,
+                    document: normalizePageDocument(result.document),
                 }
             })
             .then(setPublishedPage)

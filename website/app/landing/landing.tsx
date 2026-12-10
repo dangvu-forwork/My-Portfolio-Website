@@ -28,28 +28,28 @@ export default function() {
                         fileIcon="/favicon.ico"
                         fileName="About Me"
                         behavior="website"
-                        behaviorProps={{ url: "published/about_me.html", newTab: true }}
+                        behaviorProps={{ url: "published/about_me", newTab: true }}
                     />
 
                     <File
                         fileIcon="/favicon.ico"
                         fileName="Development"
                         behavior="website"
-                        behaviorProps={{ url: "published/development.html", newTab: true }}
+                        behaviorProps={{ url: "published/development", newTab: true }}
                     />
 
                     <File
                         fileIcon="/favicon.ico"
                         fileName="Learn More"
                         behavior="website"
-                        behaviorProps={{ url: "published/learn_more.html", newTab: true }}
+                        behaviorProps={{ url: "published/learn_more", newTab: true }}
                     />
 
                     <File
                         fileIcon="/favicon.ico"
                         fileName="Future Plans"
                         behavior="website"
-                        behaviorProps={{ url: "published/plans.html", newTab: true }}
+                        behaviorProps={{ url: "published/plans", newTab: true }}
                     />
 
                     {/* */}

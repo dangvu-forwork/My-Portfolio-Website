@@ -28,7 +28,7 @@ export default function() {
                         fileIcon="/favicon.ico"
                         fileName="About Me"
                         behavior="website"
-                        behaviorProps={{ url: "published/about_me", newTab: true }}
+                        behaviorProps={{ url: "published/aboutme", newTab: true }}
                     />
 
                     <File
@@ -42,7 +42,7 @@ export default function() {
                         fileIcon="/favicon.ico"
                         fileName="Learn More"
                         behavior="website"
-                        behaviorProps={{ url: "published/learn_more", newTab: true }}
+                        behaviorProps={{ url: "published/learnmore", newTab: true }}
                     />
 
                     <File

@@ -47,6 +47,7 @@ function isInputValueRecord(value: unknown): value is Record<string, InputValue>
 
 function isEditablePropertyBehavior(value: unknown): value is EditablePropertyBehavior {
     if (
+        value === "AlignmentInput" ||
         value === "ColorInput" ||
         value === "TextInput" ||
         value === "TextAreaInput" ||
@@ -135,6 +136,8 @@ export function getDefaultProps(asset: ComponentAsset): Record<string, InputValu
 
         if (behavior === "FileInput" || behavior === "ImageInput") {
             props[propertyName] = null
+        } else if (behavior === "AlignmentInput") {
+            props[propertyName] = "Left"
         } else if (behavior === "ImageEffectsInput") {
             props[propertyName] = defaultImageEffects
         } else if (behavior.startsWith("SwitchInput:")) {

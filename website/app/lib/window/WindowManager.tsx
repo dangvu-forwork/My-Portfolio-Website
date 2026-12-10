@@ -19,6 +19,7 @@ export interface OpenWindowOptions {
     content: ReactNode
     context: BehaviorLaunchContext
     initialSize?: { width: number; height: number }
+    contentHeightLocked?: boolean
     isMinimized?: boolean
 }
 
@@ -31,6 +32,7 @@ interface ManagedWindow {
     isMinimized: boolean
     zIndex: number
     initialSize?: { width: number; height: number }
+    contentHeightLocked?: boolean
 }
 
 interface WindowManagerContextValue {
@@ -259,6 +261,7 @@ export default function WindowManager({ children }: Props) {
                         isMinimized={window.isMinimized}
                         zIndex={window.zIndex}
                         initialSize={window.initialSize}
+                        contentHeightLocked={window.contentHeightLocked}
                         onFocus={() => focusWindow(window.id)}
                         onMinimize={() => minimizeWindow(window.id)}
                         onClose={() => closeWindow(window.id)}

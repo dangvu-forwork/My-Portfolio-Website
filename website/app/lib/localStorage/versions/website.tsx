@@ -50,7 +50,22 @@ export const v3 = v2.extend({
     version: z.literal(3).default(3),
 })
 
-export const schemas = [v0, v1, v2, v3] as const satisfies readonly z.ZodType<PersistedWindow>[]
+export const v4 = v3.extend({
+    version: z.literal(4).default(4),
+    behaviorProps: z.object({
+        url: z.string().default("/"),
+        newTab: z.boolean().default(false),
+        tabs: z.array(z.object({
+            id: z.string().min(1),
+            url: z.string(),
+            history: z.array(z.string()).default([]),
+            historyIndex: z.number().int().nonnegative().default(0),
+        })).default([]),
+        selectedTabId: z.string().default(""),
+    }).default({ url: "/", newTab: false, tabs: [], selectedTabId: "" }),
+})
+
+export const schemas = [v0, v1, v2, v3, v4] as const satisfies readonly z.ZodType<PersistedWindow>[]
 export const migrations: Readonly<Record<number, (value: PersistedWindow) => unknown>> = {
     1: value => {
         if (value.behavior !== "website") {
@@ -90,6 +105,24 @@ export const migrations: Readonly<Record<number, (value: PersistedWindow) => unk
                 tabs: (value.behaviorProps.tabs ?? []).map(tab => ({
                     ...tab,
                     url: replaceMovedPage(tab.url),
+                })),
+            },
+        }
+    },
+    4: value => {
+        if (value.behavior !== "website") {
+            throw new Error("The website history migration received mismatched data")
+        }
+
+        return {
+            ...value,
+            version: 4,
+            behaviorProps: {
+                ...value.behaviorProps,
+                tabs: (value.behaviorProps.tabs ?? []).map(tab => ({
+                    ...tab,
+                    history: [tab.url],
+                    historyIndex: 0,
                 })),
             },
         }

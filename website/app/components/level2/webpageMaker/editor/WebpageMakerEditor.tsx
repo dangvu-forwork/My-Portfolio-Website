@@ -21,7 +21,7 @@ import { axisFromPixels, clamp } from "../geometry/geometry"
 import { findNode, findParentId, flattenNodes, insertNode, isDescendant, removeNode, updateNode } from "../model/tree"
 import { uploadPageImages } from "~/lib/admin/publish"
 import WebpageMakerFrame, { type WebpageMakerFrameHandle } from "../canvas/WebpageMakerFrame"
-import { normalizePageDocument } from "../model/normalizePage"
+import { parsePageDocument } from "../model/normalizePage"
 import ToolDock from "./ToolDock"
 import ToolPanel from "./ToolPanel"
 import "../../apps/WebpageMaker.css"
@@ -107,6 +107,14 @@ function cloneValue<T>(value: T): T {
     return JSON.parse(JSON.stringify(value)) as T
 }
 
+function advanceComponentId(components: PageNode[], nextComponentId: { current: number }) {
+    const highestId = flattenNodes(components).reduce((highest, node) => {
+        const match = node.id.match(/^(?:component|group)-(\d+)$/)
+        return match ? Math.max(highest, Number(match[1])) : highest
+    }, 1)
+    nextComponentId.current = Math.max(nextComponentId.current, highestId + 1)
+}
+
 export default function WebpageMaker() {
     const [page, setPage] = useState(initialPage)
     const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -131,6 +139,8 @@ export default function WebpageMaker() {
     const [publishedPagesError, setPublishedPagesError] = useState<string | null>(null)
     const [isImporting, setIsImporting] = useState(false)
     const [importMessage, setImportMessage] = useState<string | null>(null)
+    const [localImportError, setLocalImportError] = useState<string | null>(null)
+    const [localImportMessage, setLocalImportMessage] = useState<string | null>(null)
     const appRef = useRef<HTMLElement>(null)
     const canvasRef = useRef<HTMLDivElement>(null)
     const nextComponentId = useRef(2)
@@ -855,7 +865,8 @@ export default function WebpageMaker() {
             ) {
                 throw new Error("The server returned an invalid published page.")
             }
-            const imported = normalizePageDocument(result.document as WebpageDocument | Parameters<typeof normalizePageDocument>[0])
+            const imported = parsePageDocument(result.document)
+            advanceComponentId(imported.components, nextComponentId)
             setPage(imported)
             setSelectedNodeIds([])
             setBackgroundUrlInput(imported.canvas.background.imageUrl)
@@ -865,6 +876,31 @@ export default function WebpageMaker() {
             setImportMessage(`Imported "${publishedPages.find(page => page.slug === slug)?.title ?? slug}".`)
         } catch (error) {
             setPublishedPagesError(error instanceof Error ? error.message : "The published page could not be imported.")
+        } finally {
+            setIsImporting(false)
+        }
+    }
+
+    async function importLocalPage(file: File) {
+        setLocalImportError(null)
+        setLocalImportMessage(null)
+        setIsImporting(true)
+        try {
+            if (file.size > 25 * 1024 * 1024) {
+                throw new Error("The selected JSON file exceeds the 25 MB limit.")
+            }
+            const parsed: unknown = JSON.parse(await file.text())
+            const imported = parsePageDocument(parsed)
+            advanceComponentId(imported.components, nextComponentId)
+            setPage(imported)
+            setSelectedNodeIds([])
+            setBackgroundUrlInput(imported.canvas.background.imageUrl)
+            setBackgroundUrlError(null)
+            setCanvasHeightInput(String(imported.canvas.height))
+            setCanvasHeightError(null)
+            setLocalImportMessage(`Imported "${file.name}".`)
+        } catch (error) {
+            setLocalImportError(error instanceof Error ? error.message : "The JSON page could not be imported.")
         } finally {
             setIsImporting(false)
         }
@@ -963,7 +999,7 @@ export default function WebpageMaker() {
                             inset: 0,
                             opacity: getComponentOpacity(node.props.componentOpacity ?? node.props.opacity),
                         }}>
-                            <AssetComponent {...node.props} />
+                            <AssetComponent {...node.props} isEditing />
                         </div>
                     )
                     : node.type === "component"
@@ -1182,6 +1218,8 @@ export default function WebpageMaker() {
                     publishedPagesError={publishedPagesError}
                     isImporting={isImporting}
                     importMessage={importMessage}
+                    localImportError={localImportError}
+                    localImportMessage={localImportMessage}
                     onLayoutChange={updateNodeLayout}
                     onZIndexChange={updateComponentZIndex}
                     onReparent={reparentNode}
@@ -1195,6 +1233,7 @@ export default function WebpageMaker() {
                     onPublishTitleChange={setPublishTitle}
                     onPublishSlugChange={setPublishSlug}
                     onImportPublishedPage={importPublishedPage}
+                    onImportLocalPage={file => void importLocalPage(file)}
                 />
             )}
         </main>

@@ -26,10 +26,33 @@ export default function() {
                 <Filegrid>
                     <File
                         fileIcon="/favicon.ico"
-                        fileName="about_me.html"
+                        fileName="About Me"
                         behavior="website"
-                        behaviorProps={{ url: "about_me.html", newTab: true }}
+                        behaviorProps={{ url: "published/about_me.html", newTab: true }}
                     />
+
+                    <File
+                        fileIcon="/favicon.ico"
+                        fileName="Development"
+                        behavior="website"
+                        behaviorProps={{ url: "published/development.html", newTab: true }}
+                    />
+
+                    <File
+                        fileIcon="/favicon.ico"
+                        fileName="Learn More"
+                        behavior="website"
+                        behaviorProps={{ url: "published/learn_more.html", newTab: true }}
+                    />
+
+                    <File
+                        fileIcon="/favicon.ico"
+                        fileName="Future Plans"
+                        behavior="website"
+                        behaviorProps={{ url: "published/plans.html", newTab: true }}
+                    />
+
+                    {/* */}
 
                     <File
                         fileIcon="/favicon.ico"

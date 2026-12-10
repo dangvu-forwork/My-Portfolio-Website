@@ -11,6 +11,8 @@ export interface WebsiteBehaviorProps {
 export interface BrowserTab {
     id: string
     url: string
+    history?: string[]
+    historyIndex?: number
 }
 
 export interface MinesweeperBehaviorProps {

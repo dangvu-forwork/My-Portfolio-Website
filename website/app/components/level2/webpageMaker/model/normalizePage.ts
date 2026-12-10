@@ -36,6 +36,170 @@ export interface LegacyWebpageDocument {
 
 type VersionedDocument = WebpageDocument | LegacyWebpageDocument
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function isFiniteNumber(value: unknown): value is number {
+    return typeof value === "number" && Number.isFinite(value)
+}
+
+function isImageEffects(value: unknown) {
+    return isRecord(value) &&
+        isFiniteNumber(value.hue) && value.hue >= -180 && value.hue <= 180 &&
+        isFiniteNumber(value.saturation) && value.saturation >= 0 && value.saturation <= 200 &&
+        isFiniteNumber(value.brightness) && value.brightness >= 0 && value.brightness <= 200 &&
+        isFiniteNumber(value.opacity) && value.opacity >= 0 && value.opacity <= 100
+}
+
+function isInputValue(value: unknown): value is InputValue {
+    if (value === null || typeof value === "string") {
+        return typeof value !== "string" || value.length <= 100_000
+    }
+    if (!isRecord(value)) {
+        return false
+    }
+    if ("hue" in value || "saturation" in value || "brightness" in value || "opacity" in value) {
+        return isImageEffects(value)
+    }
+    return typeof value.name === "string" && value.name.length > 0 && value.name.length <= 255 &&
+        typeof value.type === "string" && value.type.length > 0 && value.type.length <= 100 &&
+        typeof value.dataUrl === "string" && value.dataUrl.length > 0 && value.dataUrl.length <= 2_000_000
+}
+
+function isProps(value: unknown): value is Record<string, InputValue> {
+    return isRecord(value) && Object.values(value).every(isInputValue)
+}
+
+function isCurrentTransform(value: unknown): value is ElementTransform {
+    if (!isRecord(value) || !isRecord(value.position) || !isRecord(value.size)) {
+        return false
+    }
+    const positionIsValid = (axis: unknown) => isRecord(axis) &&
+        isFiniteNumber(axis.scale) && axis.scale >= -10_000 && axis.scale <= 10_000 &&
+        isFiniteNumber(axis.offset) && axis.offset >= -10_000_000 && axis.offset <= 10_000_000
+    const sizeIsValid = (axis: unknown) => isRecord(axis) &&
+        isFiniteNumber(axis.scale) && axis.scale >= 0 && axis.scale <= 10_000 &&
+        isFiniteNumber(axis.offset) && axis.offset >= 0 && axis.offset <= 10_000_000
+    return positionIsValid(value.position.x) && positionIsValid(value.position.y) &&
+        sizeIsValid(value.size.width) && sizeIsValid(value.size.height)
+}
+
+function isLegacyTransform(value: unknown): value is LegacyTransform {
+    if (!isRecord(value) || !isRecord(value.position) || !isRecord(value.size)) {
+        return false
+    }
+    const position = value.position
+    const size = value.size
+    return isFiniteNumber(position.x) && isFiniteNumber(position.y) &&
+        (position.unit === "canvas-percent" || position.unit === "group-percent") &&
+        isFiniteNumber(size.width) && size.width > 0 && size.width <= 10_000 &&
+        isFiniteNumber(size.height) && size.height > 0 && size.height <= 10_000 &&
+        (size.unit === "window-percent" || size.unit === "pixel" || size.unit === "group-percent")
+}
+
+function isCanvas(value: unknown): value is WebpageDocument["canvas"] {
+    if (
+        !isRecord(value) ||
+        value.width !== 100 ||
+        !isFiniteNumber(value.height) ||
+        value.height < 100 ||
+        value.height > 10_000 ||
+        value.unit !== "window-percent" ||
+        !isRecord(value.background)
+    ) {
+        return false
+    }
+    const background = value.background
+    return typeof background.color === "string" && background.color.length > 0 && background.color.length <= 32 &&
+        typeof background.imageUrl === "string" && background.imageUrl.length <= 4_000 &&
+        typeof background.showGrid === "boolean" &&
+        (background.imageEffects === undefined || isImageEffects(background.imageEffects))
+}
+
+function validateNodes(value: unknown, version: 3 | 4) {
+    const ids = new Set<string>()
+    let nodeCount = 0
+
+    function inspect(nodes: unknown, depth: number): boolean {
+        if (!Array.isArray(nodes) || nodes.length > 200 || depth > 20) {
+            return false
+        }
+
+        for (const candidate of nodes) {
+            nodeCount++
+            if (nodeCount > 500 || !isRecord(candidate)) {
+                return false
+            }
+            if (
+                (candidate.type !== "component" && candidate.type !== "group") ||
+                typeof candidate.id !== "string" ||
+                candidate.id.length === 0 ||
+                candidate.id.length > 128 ||
+                ids.has(candidate.id) ||
+                !isFiniteNumber(candidate.zIndex) ||
+                !Number.isInteger(candidate.zIndex) ||
+                candidate.zIndex < -10_000 ||
+                candidate.zIndex > 10_000 ||
+                typeof candidate.locked !== "boolean" ||
+                !isLegacyTransform(candidate.transform) && version === 3 ||
+                !isCurrentTransform(candidate.transform) && version === 4
+            ) {
+                return false
+            }
+            ids.add(candidate.id)
+
+            if (candidate.type === "component") {
+                if (
+                    typeof candidate.assetKey !== "string" ||
+                    candidate.assetKey.length === 0 ||
+                    candidate.assetKey.length > 128 ||
+                    !isProps(candidate.props)
+                ) {
+                    return false
+                }
+                if (version === 3) {
+                    if (candidate.children !== undefined || (candidate.groupedSizeUnit !== undefined &&
+                        candidate.groupedSizeUnit !== "window-percent" && candidate.groupedSizeUnit !== "pixel")) {
+                        return false
+                    }
+                } else if (!inspect(candidate.children, depth + 1)) {
+                    return false
+                }
+            } else if (
+                typeof candidate.name !== "string" ||
+                candidate.name.length === 0 ||
+                candidate.name.length > 128 ||
+                !inspect(candidate.children, depth + 1)
+            ) {
+                return false
+            }
+        }
+        return true
+    }
+
+    return inspect(value, 1)
+}
+
+function isVersionedDocument(value: unknown): value is VersionedDocument {
+    if (
+        !isRecord(value) ||
+        (value.version !== 3 && value.version !== 4) ||
+        !isCanvas(value.canvas) ||
+        !validateNodes(value.components, value.version)
+    ) {
+        return false
+    }
+    return true
+}
+
+export function parsePageDocument(value: unknown): WebpageDocument {
+    if (!isVersionedDocument(value)) {
+        throw new Error("The selected JSON file is not a valid Webpage Maker page.")
+    }
+    return normalizePageDocument(value)
+}
+
 function axis(scale: number, offset = 0) {
     return { scale, offset }
 }

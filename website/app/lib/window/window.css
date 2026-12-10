@@ -265,6 +265,39 @@
     font-size: 1.1rem;
 }
 
+.browser-toolbar .browser-history-button {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    flex: 0 0 30px;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: #334957;
+    cursor: pointer;
+    background: transparent;
+}
+
+.browser-history-button:hover:not(:disabled) {
+    background: #e8eef2;
+}
+
+.browser-history-button:disabled {
+    color: #9aa8b1;
+    cursor: default;
+}
+
+.browser-history-button svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.6;
+}
+
 .browser-toolbar input {
     min-width: 0;
     flex: 1;
@@ -345,7 +378,6 @@
 .website-about h1 {
     margin: 0 0 12px;
     color: inherit;
-    font-size: 1.5rem;
     text-shadow: none;
 }
 

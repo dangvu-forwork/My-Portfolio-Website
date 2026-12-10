@@ -20,6 +20,7 @@ export const defaultImageEffects: ImageEffectsValue = {
 
 export type InputValue = string | FileInputValue | ImageEffectsValue | null
 export type InputBehaviorName =
+    | "AlignmentInput"
     | "ColorInput"
     | "TextInput"
     | "TextAreaInput"
@@ -28,6 +29,7 @@ export type InputBehaviorName =
     | "ImageEffectsInput"
     | "SwitchInput"
 export type EditablePropertyBehavior =
+    | "AlignmentInput"
     | "ColorInput"
     | "TextInput"
     | "TextAreaInput"

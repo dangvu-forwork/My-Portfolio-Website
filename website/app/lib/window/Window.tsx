@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent, type ReactNode } from "react"
+import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react"
 import "./window.css"
 
 export type WindowIcon = React.ImgHTMLAttributes<HTMLImageElement>["src"]
@@ -10,6 +10,7 @@ interface Props {
     isMinimized: boolean
     zIndex: number
     initialSize?: { width: number; height: number }
+    contentHeightLocked?: boolean
     onFocus: () => void
     onMinimize: () => void
     onClose: () => void
@@ -23,7 +24,7 @@ interface DragState {
     originY: number
 }
 
-type ResizeAxis = -1 | 1
+type ResizeAxis = -1 | 0 | 1
 
 interface ResizeState {
     pointerId: number
@@ -51,6 +52,7 @@ export default function Window({
     isMinimized,
     zIndex,
     initialSize,
+    contentHeightLocked = false,
     onFocus,
     onMinimize,
     onClose,
@@ -61,6 +63,51 @@ export default function Window({
     const windowRef = useRef<HTMLElement>(null)
     const dragState = useRef<DragState | null>(null)
     const resizeState = useRef<ResizeState | null>(null)
+
+    useLayoutEffect(() => {
+        if (!contentHeightLocked) {
+            return
+        }
+
+        const element = windowRef.current
+        const content = element?.querySelector<HTMLElement>(".desktop-window-content")
+        if (!element || !content) {
+            return
+        }
+
+        const updateHeight = () => {
+            const page = content.querySelector<HTMLElement>(".browser-page")
+            const pageContent = page?.firstElementChild
+            if (!page || !(pageContent instanceof HTMLElement)) {
+                return
+            }
+
+            const bounds = element.getBoundingClientRect()
+            const chromeHeight = page.getBoundingClientRect().top - bounds.top + 2
+            const maxHeight = Math.max(180, window.innerHeight - 48)
+            const height = Math.min(maxHeight, Math.max(180, chromeHeight + pageContent.scrollHeight))
+            setSize(current => {
+                const width = current?.width ?? bounds.width
+                return current?.height === height && current.width === width
+                    ? current
+                    : { width, height }
+            })
+        }
+
+        const mutationObserver = new MutationObserver(updateHeight)
+        mutationObserver.observe(content, { childList: true, subtree: true, characterData: true })
+        const resizeObserver = new ResizeObserver(updateHeight)
+        resizeObserver.observe(content)
+        window.addEventListener("resize", updateHeight)
+        const frame = requestAnimationFrame(updateHeight)
+
+        return () => {
+            cancelAnimationFrame(frame)
+            mutationObserver.disconnect()
+            resizeObserver.disconnect()
+            window.removeEventListener("resize", updateHeight)
+        }
+    }, [contentHeightLocked])
 
     const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
         onFocus()
@@ -130,7 +177,7 @@ export default function Window({
         resizeState.current = {
             pointerId: event.pointerId,
             xDirection,
-            yDirection,
+            yDirection: contentHeightLocked ? 0 : yDirection,
             startX: event.clientX,
             startY: event.clientY,
             left: bounds.left,
@@ -200,7 +247,13 @@ export default function Window({
                 zIndex,
                 left: isMaximized ? 0 : `calc(50% + ${position.x}px)`,
                 top: isMaximized ? 0 : `calc(50% + ${position.y}px)`,
-                ...(size && !isMaximized ? { width: size.width, height: size.height } : {}),
+                ...(size && !isMaximized
+                    ? {
+                        width: size.width,
+                        height: size.height,
+                        ...(contentHeightLocked ? { minHeight: size.height, maxHeight: size.height } : {}),
+                    }
+                    : {}),
             }}
             aria-label={name}
             ref={windowRef}

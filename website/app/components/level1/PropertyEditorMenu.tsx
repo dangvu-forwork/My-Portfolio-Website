@@ -1,4 +1,5 @@
 import type { ComponentType } from "react"
+import AlignmentInput from "./inputBehaviors/AlignmentInput"
 import ColorInput from "./inputBehaviors/ColorInput"
 import FileInput from "./inputBehaviors/FileInput"
 import ImageEffectsInput from "./inputBehaviors/ImageEffectsInput"
@@ -15,6 +16,7 @@ import type {
 } from "./inputBehaviors/types"
 
 const inputBehaviors: Record<InputBehaviorName, ComponentType<InputBehaviorProps>> = {
+    AlignmentInput,
     ColorInput,
     TextInput,
     TextAreaInput,
@@ -41,6 +43,7 @@ export default function PropertyEditorMenu({ componentProps }: Props) {
             {Object.entries(componentProps.editableProperties).map(([propertyName, definition]) => {
                 const propertyLabel = propertyName === "componentOpacity" ? "Component opacity" : propertyName
                 const behaviorName: InputBehaviorName =
+                    definition === "AlignmentInput" ||
                     definition === "ColorInput" ||
                     definition === "TextInput" ||
                     definition === "TextAreaInput" ||

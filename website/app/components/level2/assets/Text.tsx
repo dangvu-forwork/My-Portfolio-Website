@@ -3,6 +3,7 @@ import type { EditablePropertyBehavior } from "../../level1/inputBehaviors/types
 
 export const editableProperties = {
     text: "TextAreaInput",
+    alignment: "AlignmentInput",
     fontSize: "TextInput",
     fontFamily: 'SwitchInput:"Arial"|"Georgia"|"Times New Roman"|"Courier New"|"Verdana"|"Trebuchet MS"',
     bold: 'SwitchInput:"Off"|"On"',
@@ -15,6 +16,7 @@ export const editableProperties = {
 
 export interface TextComponentProps {
     text: string
+    alignment?: string
     fontSize: string
     fontFamily: string
     bold: string
@@ -27,6 +29,7 @@ export interface TextComponentProps {
 
 export const defaultProps: TextComponentProps = {
     text: "Text",
+    alignment: "Left",
     fontSize: "24",
     fontFamily: "Arial",
     bold: "Off",
@@ -39,6 +42,7 @@ export const defaultProps: TextComponentProps = {
 
 export default function Text({
     text,
+    alignment,
     fontSize,
     fontFamily,
     bold,
@@ -50,6 +54,7 @@ export default function Text({
 }: TextComponentProps) {
     const parsedFontSize = Number.parseFloat(fontSize)
     const resolvedFontSize = Number.isFinite(parsedFontSize) && parsedFontSize > 0 ? parsedFontSize : 24
+    const textAlignment = alignment === "Center" ? "center" : alignment === "Right" ? "right" : "left"
     const containerRef = useRef<HTMLDivElement>(null)
     const textRef = useRef<HTMLParagraphElement>(null)
 
@@ -118,6 +123,7 @@ export default function Text({
                     fontWeight: bold === "On" ? "bold" : "normal",
                     fontStyle: italic === "On" ? "italic" : "normal",
                     fontFamily,
+                    textAlign: textAlignment,
                     color: textColor,
                     border: border === "Off" ? "none" : `1px solid ${borderColor}`,
                     whiteSpace: "pre-wrap",

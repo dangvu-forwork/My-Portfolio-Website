@@ -1,6 +1,12 @@
 import { useEffect, useState, type ComponentType, type FormEvent, type MouseEvent } from "react"
 import type { BehaviorLaunchContext } from "./types"
-import { getBrowserTabState, setLink, type BrowserTabTarget } from "~/lib/misc/browser"
+import {
+    getBrowserTabState,
+    moveBrowserHistory,
+    selectBrowserTab,
+    setLink,
+    type BrowserTabTarget,
+} from "~/lib/misc/browser"
 import { useWebsiteWindowSession } from "~/lib/window/windowSession"
 import PagePreview from "~/components/level2/webpageMaker/preview/PagePreview"
 import { getWebpagePreview } from "~/components/level2/webpageMaker/preview/previewStore"
@@ -114,8 +120,9 @@ function TimelineHome({
     return (
         <main className="browser-home">
             <h1>Timeline</h1>
-            <p>Currently a work-in-progress... but displays almost all pages regardless.</p>
-            <p>Here they are</p>
+            <p>Currently a Work in Progress. Click the file names on the "desktop" for now.</p>
+            {/* <p>Displays all the pages associated with this website for now (Including dynamically inserted ones)</p>
+
             <ul>
                 {pages.filter(page => !page.hidden).map(page => (
                     <li key={page.link}>
@@ -128,7 +135,9 @@ function TimelineHome({
                     </li>
                 ))}
             </ul>
-            {publishedPagesError && <p role="alert">{publishedPagesError}</p>}
+
+            
+            {publishedPagesError && <p role="alert">{publishedPagesError}</p>} */}
         </main>
     )
 }
@@ -164,6 +173,9 @@ function WebsiteContent() {
     if (!activeTab) {
         throw new Error("The selected browser tab does not exist")
     }
+    const activeHistoryIndex = activeTab.historyIndex ?? 0
+    const canGoBack = activeHistoryIndex > 0
+    const canGoForward = activeHistoryIndex < (activeTab.history?.length ?? 1) - 1
 
     const [address, setAddress] = useState(activeTab.url)
     const [publishedPages, setPublishedPages] = useState<PublishedPageSummary[]>([])
@@ -298,6 +310,10 @@ function WebsiteContent() {
         }
 
         event.preventDefault()
+        if (link.matches('[href^="https://"]')){ // <a> custom behavior, when you access something that is not in this page. 
+            return window.open(link.href);
+        }
+
         const openInNewTab = link.target === "_blank" || event.ctrlKey || event.metaKey || event.button === 1
         navigate(link.getAttribute("href") || "/", openInNewTab ? "new" : undefined)
     }
@@ -319,7 +335,7 @@ function WebsiteContent() {
                             type="button"
                             className="browser-tab-select"
                             aria-label={`Select ${getTabTitle(tab.url, publishedPages)} tab`}
-                            onClick={() => updateBrowserState(setLink(tab.url, browserState, { tab: { id: tab.id } }))}
+                            onClick={() => updateBrowserState(selectBrowserTab(browserState, tab.id))}
                         >
                             {getTabTitle(tab.url, publishedPages)}
                         </button>
@@ -355,6 +371,30 @@ function WebsiteContent() {
             </div>
 
             <form className="browser-toolbar" onSubmit={handleAddressSubmit}>
+                <button
+                    type="button"
+                    className="browser-history-button"
+                    aria-label="Go back"
+                    title="Go back"
+                    disabled={!canGoBack}
+                    onClick={() => updateBrowserState(moveBrowserHistory(browserState, "back"))}
+                >
+                    <svg viewBox="0 0 20 20" aria-hidden="true">
+                        <path d="M8 4 2.5 9.5 8 15M3 9.5h8a6 6 0 0 1 6 6" />
+                    </svg>
+                </button>
+                <button
+                    type="button"
+                    className="browser-history-button"
+                    aria-label="Go forward"
+                    title="Go forward"
+                    disabled={!canGoForward}
+                    onClick={() => updateBrowserState(moveBrowserHistory(browserState, "forward"))}
+                >
+                    <svg viewBox="0 0 20 20" aria-hidden="true">
+                        <path d="m12 4 5.5 5.5L12 15m5-5.5H9a6 6 0 0 0-6 6" />
+                    </svg>
+                </button>
                 <span aria-hidden="true">URL</span>
                 <input
                     aria-label="Address"
@@ -401,5 +441,6 @@ export function openWindow(context: BehaviorLaunchContext) {
         icon: context.fileIcon,
         content: <WebsiteContent />,
         context,
+        contentHeightLocked: true,
     })
 }

@@ -33,6 +33,8 @@ interface Props {
     publishedPagesError: string | null
     isImporting: boolean
     importMessage: string | null
+    localImportError: string | null
+    localImportMessage: string | null
     onLayoutChange: (
         group: "position" | "size",
         axis: "x" | "y" | "width" | "height",
@@ -54,6 +56,7 @@ interface Props {
     onPublishTitleChange: (value: string) => void
     onPublishSlugChange: (value: string) => void
     onImportPublishedPage: (slug: string) => void
+    onImportLocalPage: (file: File) => void
 }
 
 export default function ToolPanel({
@@ -93,10 +96,13 @@ export default function ToolPanel({
     publishedPagesError,
     isImporting,
     importMessage,
+    localImportError,
+    localImportMessage,
     onPublish,
     onPublishTitleChange,
     onPublishSlugChange,
     onImportPublishedPage,
+    onImportLocalPage,
 }: Props) {
     const layoutFields = selectedNode
         ? [
@@ -283,6 +289,23 @@ export default function ToolPanel({
                             </label>
                             {canvasHeightError && <p role="alert">{canvasHeightError}</p>}
                             <button type="button" onClick={onDownload}>Download page JSON</button>
+                            <label className="property-editor__field">
+                                <span>Import page JSON from this device</span>
+                                <input
+                                    type="file"
+                                    accept=".json,application/json"
+                                    disabled={isImporting}
+                                    onChange={event => {
+                                        const file = event.currentTarget.files?.[0]
+                                        event.currentTarget.value = ""
+                                        if (file) {
+                                            onImportLocalPage(file)
+                                        }
+                                    }}
+                                />
+                            </label>
+                            {localImportError && <p role="alert">{localImportError}</p>}
+                            {localImportMessage && <p role="status">{localImportMessage}</p>}
                             <button type="button" onClick={onPreview}>Create desktop preview</button>
                             <h3>Import published page</h3>
                             {publishedPages.length > 0 ? (
